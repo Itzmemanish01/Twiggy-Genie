@@ -38,6 +38,10 @@ class Menu(BaseModel):
     dishes: list[Dish]
 
 
+class DishNames(BaseModel):
+    names: list[str]
+
+
 class Basket(BaseModel):
     items: list[Dish]
     total: float
@@ -89,10 +93,18 @@ def catalogue(db, restaurant_id=None, dish_id=None):
             yield Dish(**row, price=row["price_paise"] / 100, eta_minutes=eta(row, user))
 
 
+def list_dish_names() -> DishNames:
+    """List distinct local dish names for interpreting preferences, without descriptions."""
+    with database() as db:
+        names = {dish.name.split(" (")[0] for dish in catalogue(db) if dish.is_open}
+    return DishNames(names=sorted(names))
+
+
 def search_restaurants(query: str = "", cuisine: str = "", veg: bool = False,
                        max_price: float | None = None, min_rating: float = 0,
-                       max_eta: int | None = None, min_spice: int = 0) -> Menu:
-    """Find open local restaurants by matching dish or restaurant. Prices in rupees, ETA in minutes."""
+                       max_eta: int | None = None, min_spice: int = 0, max_spice: int = 5,
+                       preferred_names: list[str] | None = None) -> Menu:
+    """Search dishes. Prices in rupees, ETA in minutes. preferred_names ranks soft preferences."""
     limit = current_user.get()["budget"]
     if max_price is not None:
         limit = min(limit, max_price)
@@ -102,11 +114,12 @@ def search_restaurants(query: str = "", cuisine: str = "", veg: bool = False,
             if dish.is_open and dish.price <= limit and dish.rating >= min_rating
             and (not veg or dish.veg_type == "veg")
             and (max_eta is None or dish.eta_minutes <= max_eta)
-            and dish.spice_level >= min_spice
+            and min_spice <= dish.spice_level <= max_spice
             and cuisine.casefold() in dish.cuisine.casefold()
             and query.casefold() in f"{dish.name} {dish.restaurant}".casefold()
         ]
-    matches.sort(key=lambda d: (d.eta_minutes, d.price))
+    preferred = set(preferred_names or [])
+    matches.sort(key=lambda d: (d.name.split(" (")[0] not in preferred, d.eta_minutes, d.price))
     return Menu(dishes=matches[:20])
 
 

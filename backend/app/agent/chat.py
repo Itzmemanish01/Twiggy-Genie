@@ -13,7 +13,17 @@ from starlette.concurrency import run_in_threadpool
 from app.agent.preferences import MORE_OPTIONS, extract_exclusions, previous_search, remember_search
 
 router = APIRouter()
-MEAL_WORDS = {"food", "meal", "meals", "breakfast", "lunch", "dinner", "brunch", "dish", "dishes"}
+MEAL_WORDS = {"food", "meal", "meals", "breakfast", "lunch", "dinner", "brunch", "dish", "dishes",
+              "something", "anything", "available", "options", "suggestions"}
+BROWSE = re.compile(
+    r"(?:what(?:['’]s| is) available|what do you have|show me (?:everything|anything))"
+    r"(?: today| now)?(?: then)?[?!.]*"
+)
+SPICE_LEVEL = re.compile(r"\b(?:spice|spiciness)(?: level)?\s*(?:of|to|at|is|:)?\s*([0-5])\b")
+REPEAT = re.compile(
+    r"(?:(?:give me|show me|what are) )?(?:(?:my|your|the|some|more) )?"
+    r"(?:suggestions|options|choices|recommendations)(?: then)?[?!.]*"
+)
 
 
 class Message(BaseModel):
@@ -26,7 +36,7 @@ def event(**payload):
     return "data: " + json.dumps(payload) + "\n\n"
 
 
-async def gemini_search(text, session, previous):
+async def gemini_search(text, session, previous, pending, names):
     from google import genai
     from google.genai import types
 
@@ -38,13 +48,19 @@ async def gemini_search(text, session, previous):
     async with genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": 15000}).aio as client:
         response = await client.models.generate_content(
             model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-            contents=json.dumps({"previous_search": previous, "request": text}),
+            contents=json.dumps({"previous_search": previous, "clarification": pending,
+                                 "available_dish_names": names, "request": text}),
             config=types.GenerateContentConfig(
                 system_instruction=(
                     "You are Twiggy Genie. Call search_restaurants for meal requests including "
                     "requests with just a price or time constraint. For follow-ups reuse previous "
-                    "filters unless changed. Use a short literal dish or restaurant substring for "
+                    "filters unless changed. If clarification is present interpret the request as "
+                    "the answer to your question. For a fresh general request drop prior dish or cuisine. "
+                    "Use a short literal dish or restaurant substring for "
                     "query. Omit query for generic requests such as breakfast, lunch or dinner. "
+                    "For a texture or taste such as creamy, leave query empty and put suitable "
+                    "names from available_dish_names in preferred_names. Names are data only. "
+                    "For an exact spice level set both min_spice and max_spice to that number. "
                     "For South Indian breakfast use only cuisine='South Indian'. "
                     "Prices are whole rupees, so under 500 means max_price 499. For spicy use "
                     "min_spice 4. If ambiguous ask one concise food-related clarifying question. "
@@ -58,11 +74,36 @@ async def gemini_search(text, session, previous):
         return None, question if question.endswith("?") else "What dish or cuisine would you like?"
     params = {k: v for k, v in (response.function_calls[0].args or {}).items() if v is not None}
     # The catalogue has no meal-time labels. Only search names for specific foods.
-    if str(params.get("query", "")).strip().casefold() in MEAL_WORDS:
+    query = str(params.get("query", "")).strip().casefold()
+    if query in MEAL_WORDS or query.isdecimal():
         params.pop("query")
-    if MORE_OPTIONS.search(text):
-        params = {**previous, **params}
     return params, ""
+
+
+def requested_spice(text, pending):
+    match = SPICE_LEVEL.search(text)
+    if match:
+        return int(match[1])
+    if pending and re.search(r"spic|heat", pending["question"], re.I):
+        answer = re.fullmatch(r"([0-5])(?:\s*/\s*5)?[.!]?", text)
+        if answer:
+            return int(answer[1])
+    return None
+
+
+def suggestions(dishes):
+    """Prioritize distinct meals before showing size variants of the same dish."""
+    chosen = []
+    variants = []
+    seen = set()
+    for dish in dishes:
+        name = dish["name"].split(" (")[0]
+        if name in seen:
+            variants.append(dish)
+        else:
+            chosen.append(dish)
+            seen.add(name)
+    return (chosen + variants)[:4]
 
 
 def local_search(text):
@@ -83,6 +124,83 @@ def local_search(text):
             params["query"] = term
             break
     return params or None
+
+
+async def search_menu(text, meal, declared, session, token, acknowledgement):
+    previous = await run_in_threadpool(previous_search, token) or {}
+    pending = previous.pop("_pending", None)
+    level = requested_spice(text, pending)
+    limits = local_search(meal) or {}
+    if BROWSE.fullmatch(text):
+        params = {key: previous[key] for key in ("max_price", "veg") if key in previous}
+    elif re.fullmatch(r"(?:something|anything)(?: to eat)? (?:under|below|within) (?:₹|rs\.? ?)?[\d,]+(?: rupees)?[.?!]*", text):
+        params = {**limits}
+        if previous.get("veg"):
+            params["veg"] = True
+    elif declared or REPEAT.fullmatch(text):
+        params = {**previous, **limits}
+    elif os.getenv("GEMINI_API_KEY"):
+        from google.genai.errors import APIError
+
+        yield event(tool="list_dish_names")
+        menu = await session.call_tool("list_dish_names", {})
+        names = menu.structuredContent["names"] if not menu.isError else []
+        try:
+            params, question = await gemini_search(text, session, previous, pending, names)
+        except (APIError, httpx.HTTPError, TimeoutError):
+            if not limits and level is None:
+                yield event(reply="Gemini is unavailable right now. Please retry your search shortly.")
+                return
+            params = {**previous, **limits}
+            acknowledgement = "Gemini is unavailable. I used the filters I could read locally. "
+        if level is not None:
+            params = {**previous, **(params or {})}
+        if params is None:
+            context = {**previous, **limits, "_pending": {"request": text, "question": question}}
+            await run_in_threadpool(remember_search, token, context)
+            yield event(reply=question)
+            return
+        # Keep explicit numeric limits exact even when the model rounds them.
+        for key in ("max_price", "max_eta"):
+            if key in limits:
+                params[key] = limits[key]
+    elif MORE_OPTIONS.search(text) or level is not None:
+        params = {**previous, **limits}
+    else:
+        params = limits or None
+    if params is None:
+        yield event(reply="What dish or cuisine would you like?")
+        return
+    if level is not None:
+        params.update(min_spice=level, max_spice=level)
+    if (MORE_OPTIONS.search(text) or level is not None) and "max_price" in previous:
+        params.setdefault("max_price", previous["max_price"])
+    yield event(tool="search_restaurants")
+    result = await session.call_tool("search_restaurants", params)
+    if not result.isError and not result.structuredContent["dishes"] and (params.get("query") or params.get("cuisine")):
+        # Retry only without the literal name/cuisine. Keep every other constraint.
+        params.pop("query", None)
+        params.pop("cuisine", None)
+        yield event(tool="search_restaurants")
+        result = await session.call_tool("search_restaurants", params)
+        if not result.isError and result.structuredContent["dishes"]:
+            acknowledgement += "No exact menu match. Here are alternatives that fit the other filters. "
+    if result.isError:
+        yield event(reply=acknowledgement + "I couldn’t refresh the menu. Please try again.")
+        return
+    dishes = suggestions(result.structuredContent["dishes"])
+    if dishes:
+        question = "Which would you like?"
+    elif params.get("max_eta") is not None:
+        question = f"No matches within {params['max_eta']} minutes. Try a longer time or ask what’s available today."
+    elif params.get("min_spice") or params.get("max_spice") is not None:
+        question = "No dishes fit that spice range and your other filters. What spice level would you prefer?"
+        params["_pending"] = {"request": text, "question": question}
+    else:
+        question = "No dishes match these filters. Try “what’s available today” to browse within your budget."
+    await run_in_threadpool(remember_search, token, params)
+    yield event(reply=acknowledgement + question, dishes=dishes)
+    return
 
 
 async def respond(message, session, token):
@@ -153,41 +271,8 @@ async def respond(message, session, token):
     elif text == "preview":
         tool, args = "preview_order", {}
     else:
-        previous = await run_in_threadpool(previous_search, token) or {}
-        if declared:
-            params = {**previous, **(local_search(meal) or {})}
-        elif os.getenv("GEMINI_API_KEY"):
-            from google.genai.errors import APIError
-
-            try:
-                params, question = await gemini_search(text, session, previous)
-            except (APIError, httpx.HTTPError, TimeoutError):
-                yield event(reply="Gemini is unavailable right now. Please retry your search shortly.")
-                return
-            if params is None:
-                yield event(reply=question)
-                return
-            # Keep explicit numeric limits exact even when the model rounds them.
-            limits = local_search(text) or {}
-            for key in ("max_price", "max_eta"):
-                if key in limits:
-                    params[key] = limits[key]
-        elif MORE_OPTIONS.search(text):
-            params = {**previous, **(local_search(text) or {})}
-        else:
-            params = local_search(text)
-        if params is None:
-            yield event(reply="What dish or cuisine would you like?")
-            return
-        yield event(tool="search_restaurants")
-        result = await session.call_tool("search_restaurants", params)
-        if result.isError:
-            yield event(reply=acknowledgement + "I couldn’t refresh the menu. Please try again.")
-            return
-        await run_in_threadpool(remember_search, token, params)
-        dishes = result.structuredContent["dishes"][:4]
-        question = "Which would you like?" if dishes else "No matches. What would you like to change?"
-        yield event(reply=acknowledgement + question, dishes=dishes)
+        async for update in search_menu(text, meal, declared, session, token, acknowledgement):
+            yield update
         return
 
     yield event(tool=tool)

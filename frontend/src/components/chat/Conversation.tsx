@@ -22,7 +22,7 @@ function DishOption({ dish, cart, busy, add }: {
   const otherRestaurant = cart.items.length > 0 && cart.items[0].restaurant_id !== dish.restaurant_id;
   const count = cart.items.find(item => item.dish_id === dish.dish_id)?.quantity || 0;
   return <article className="dish">
-    <small><Clock3 size={14}/>{dish.eta_minutes} min {dish.spice_level >= 4 && <><Flame size={14}/>Spicy</>}</small>
+    <small><Clock3 size={14}/>{dish.eta_minutes} min <Flame size={14}/>Spice {dish.spice_level}/5</small>
     <h3>{dish.name}</h3>
     <p>{dish.restaurant}</p>
     <p>{dish.veg_type === "veg" ? "Vegetarian" : dish.veg_type === "egg" ? "Egg" : "Non-veg"}
