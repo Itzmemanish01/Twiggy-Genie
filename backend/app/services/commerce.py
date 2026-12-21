@@ -1,0 +1,239 @@
+from datetime import datetime, timezone
+import math
+from typing import Annotated
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from app.core.accounts import current_user, database
+
+Quantity = Annotated[int, Field(ge=1, le=100)]
+
+
+class Dish(BaseModel):
+    dish_id: str
+    name: str
+    restaurant_id: str
+    restaurant: str
+    cuisine: str
+    rating: float
+    price: float
+    eta_minutes: int
+    veg_type: str
+    jain_friendly: bool
+    allergens: list[str]
+    spice_level: int
+    is_open: bool
+    quantity: int = 1
+
+
+class Menu(BaseModel):
+    dishes: list[Dish]
+
+
+class Basket(BaseModel):
+    items: list[Dish]
+    total: float
+    address: str
+    extra_confirmation_required: bool
+    confirmation_id: UUID | None = None
+
+
+class Order(BaseModel):
+    order_id: UUID
+    status: str
+    cart: Basket
+
+
+def compatible(row, user):
+    if set(row["allergens"]).intersection(user["allergens"]):
+        return False
+    if user["diet"] == "jain":
+        return row["jain_friendly"] and row["veg_type"] == "veg"
+    if user["diet"] == "eggetarian":
+        return row["veg_type"] != "nonveg"
+    return user["diet"] == "nonveg" or row["veg_type"] == "veg"
+
+
+def eta(row, user):
+    north = row["lat"] - user["lat"]
+    east = (row["lng"] - user["lng"]) * math.cos(math.radians(user["lat"]))
+    distance_km = 111.2 * math.hypot(north, east)
+    return row["prep_minutes"] + math.ceil(distance_km * 3)
+
+
+def catalogue(db, restaurant_id=None, dish_id=None):
+    user = current_user.get()
+    query = """
+        SELECT d.id AS dish_id,d.name,d.restaurant_id,d.veg_type,d.jain_friendly,
+               d.allergens,d.spice_level,d.price_paise,d.prep_minutes,
+               r.name AS restaurant,r.cuisine,r.rating,r.is_open,r.lat,r.lng
+        FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city=%s
+    """
+    params = [user["city"]]
+    if restaurant_id:
+        query += " AND r.id=%s"
+        params.append(restaurant_id)
+    if dish_id:
+        query += " AND d.id=%s"
+        params.append(dish_id)
+    for row in db.execute(query + " ORDER BY d.id FOR SHARE", params):
+        if compatible(row, user):
+            yield Dish(**row, price=row["price_paise"] / 100, eta_minutes=eta(row, user))
+
+
+def search_restaurants(query: str = "", cuisine: str = "", veg: bool = False,
+                       max_price: float | None = None, min_rating: float = 0,
+                       max_eta: int | None = None, min_spice: int = 0) -> Menu:
+    """Find open local restaurants by matching dish or restaurant. Prices in rupees, ETA in minutes."""
+    limit = current_user.get()["budget"]
+    if max_price is not None:
+        limit = min(limit, max_price)
+    with database() as db:
+        matches = [
+            dish for dish in catalogue(db)
+            if dish.is_open and dish.price <= limit and dish.rating >= min_rating
+            and (not veg or dish.veg_type == "veg")
+            and (max_eta is None or dish.eta_minutes <= max_eta)
+            and dish.spice_level >= min_spice
+            and cuisine.casefold() in dish.cuisine.casefold()
+            and query.casefold() in f"{dish.name} {dish.restaurant}".casefold()
+        ]
+    matches.sort(key=lambda d: (d.eta_minutes, d.price))
+    return Menu(dishes=matches[:20])
+
+
+def get_menu(restaurant_id: str) -> Menu:
+    """List local menu items compatible with the user's diet and allergies."""
+    with database() as db:
+        return Menu(dishes=list(catalogue(db, restaurant_id=restaurant_id)))
+
+
+def lock_cart(db):
+    uid = current_user.get()["id"]
+    db.execute("INSERT INTO carts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (uid,))
+    return db.execute("SELECT version FROM carts WHERE user_id=%s FOR UPDATE", (uid,)).fetchone()["version"]
+
+
+def basket(db):
+    user = current_user.get()
+    items = []
+    for line in db.execute("SELECT * FROM cart_items WHERE user_id=%s ORDER BY dish_id", (user["id"],)):
+        dish = next(catalogue(db, dish_id=line["dish_id"]), None)
+        if not dish or not dish.is_open:
+            raise ValueError("Dish unavailable or incompatible with profile")
+        dish.quantity = line["quantity"]
+        items.append(dish)
+    if len({item.restaurant_id for item in items}) > 1:
+        raise ValueError("Choose one restaurant per order")
+    total = sum(round(item.price * 100) * item.quantity for item in items) / 100
+    if total > user["budget"]:
+        raise ValueError(f"Total Rs {total} exceeds budget Rs {user['budget']}")
+    return Basket(items=items, total=total, address=user["address"],
+                  extra_confirmation_required=total > 2000)
+
+
+def view_cart() -> Basket:
+    """Read your current cart."""
+    with database() as db:
+        lock_cart(db)
+        return basket(db)
+
+
+def change(dish_id, quantity, replace=None):
+    uid = current_user.get()["id"]
+    with database() as db:
+        lock_cart(db)
+        if replace:
+            removed = db.execute("DELETE FROM cart_items WHERE user_id=%s AND dish_id=%s",
+                                 (uid, replace))
+            if not removed.rowcount:
+                raise ValueError("Item missing from cart")
+        if quantity:
+            if not dish_id or not next(catalogue(db, dish_id=dish_id), None):
+                raise ValueError("Dish missing or incompatible with diet, allergens or city")
+            db.execute("""
+                INSERT INTO cart_items(user_id,dish_id,quantity) VALUES (%s,%s,%s)
+                ON CONFLICT(user_id,dish_id) DO UPDATE SET quantity=cart_items.quantity+excluded.quantity
+            """, (uid, dish_id, quantity))
+        db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (uid,))
+        return basket(db)
+
+
+def add_to_cart(dish_id: str, quantity: Quantity = 1) -> Basket:
+    """Add servings of a dish to your cart."""
+    return change(dish_id, quantity)
+
+
+def edit_cart(dish_id: str, quantity: Annotated[int, Field(ge=0, le=100)],
+              replacement_id: str | None = None) -> Basket:
+    """Set quantity, use zero to remove, or supply replacement_id to swap."""
+    return change(replacement_id or dish_id, quantity, dish_id)
+
+
+def preview_order() -> Basket:
+    """Issue a five-minute preview. Show it to the user and wait for explicit approval."""
+    with database() as db:
+        version = lock_cart(db)
+        cart = basket(db)
+        if not cart.items:
+            raise ValueError("Cart is empty")
+        preview = db.execute("""
+            INSERT INTO order_confirmations(user_id,version,snapshot)
+            VALUES (%s,%s,%s) RETURNING id
+        """, (current_user.get()["id"], version, Jsonb(cart.model_dump()))).fetchone()
+        cart.confirmation_id = preview["id"]
+        return cart
+
+
+def place_order(confirmation_id: UUID, confirm_high_value: bool = False) -> Order:
+    """Place an approved preview. For totals over Rs 2000 ask again before setting confirm_high_value."""
+    uid = current_user.get()["id"]
+    with database() as db:
+        version = lock_cart(db)
+        cart = basket(db)
+        if cart.extra_confirmation_required and not confirm_high_value:
+            raise ValueError("Ask for additional confirmation above Rs 2000")
+        snapshot = Jsonb(cart.model_dump())
+        used = db.execute("""
+            UPDATE order_confirmations SET used=true WHERE id=%s AND user_id=%s
+            AND version=%s AND snapshot=%s AND NOT used AND expires_at>clock_timestamp()
+        """, (confirmation_id, uid, version, snapshot))
+        if not used.rowcount or not cart.items:
+            raise ValueError("Preview missing, changed, used or expired")
+        order = db.execute("""
+            INSERT INTO orders(user_id,confirmation_id,snapshot) VALUES (%s,%s,%s) RETURNING id
+        """, (uid, confirmation_id, snapshot)).fetchone()
+        db.execute("DELETE FROM cart_items WHERE user_id=%s", (uid,))
+        db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (uid,))
+        return Order(order_id=order["id"], status="PLACED", cart=cart)
+
+
+def order_state(order_id, cancel=False):
+    stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+    with database() as db:
+        row = db.execute("SELECT * FROM orders WHERE id=%s AND user_id=%s FOR UPDATE",
+                         (order_id, current_user.get()["id"])).fetchone()
+        if not row:
+            raise ValueError("Order unavailable")
+        elapsed = (datetime.now(timezone.utc) - row["placed_at"]).total_seconds()
+        status = stages[min(4, max(0, int(elapsed // 60)))]
+        if row["cancelled"]:
+            status = "CANCELLED"
+        elif cancel:
+            if status in stages[3:]:
+                raise ValueError("Too late to cancel")
+            db.execute("UPDATE orders SET cancelled=true WHERE id=%s", (order_id,))
+            status = "CANCELLED"
+        return Order(order_id=order_id, status=status, cart=row["snapshot"])
+
+
+def track_order(order_id: UUID) -> Order:
+    """Track one of your own orders."""
+    return order_state(order_id)
+
+
+def cancel_order(order_id: UUID) -> Order:
+    """Cancel an order before dispatch."""
+    return order_state(order_id, cancel=True)

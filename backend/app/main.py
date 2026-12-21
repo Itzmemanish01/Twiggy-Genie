@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from app.core.accounts import authenticate, current_user, router
+from app.services import commerce
 from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.fastmcp import FastMCP
 
@@ -21,6 +22,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Twiggy", lifespan=lifespan)
 app.include_router(router)
+
+for handler in (
+    commerce.search_restaurants, commerce.get_menu, commerce.add_to_cart,
+    commerce.edit_cart, commerce.view_cart, commerce.preview_order,
+    commerce.place_order, commerce.track_order, commerce.cancel_order,
+):
+    mcp.tool()(handler)
+    app.add_api_route(f"/api/{handler.__name__}", handler, methods=["POST"])
+
+
+@app.exception_handler(ValueError)
+async def invalid_operation(request: Request, error: ValueError):
+    return JSONResponse({"detail": str(error)}, status_code=422)
 
 
 @app.middleware("http")
