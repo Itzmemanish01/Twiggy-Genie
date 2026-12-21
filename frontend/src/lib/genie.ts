@@ -1,0 +1,64 @@
+const api = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+export type Preferences = {
+  city: string;
+  budget: number;
+  diet: "veg" | "eggetarian" | "jain" | "nonveg";
+  allergens: string[];
+};
+
+export type Dish = {
+  dish_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  restaurant: string;
+  restaurant_id: string;
+  eta_minutes: number;
+  veg_type: string;
+  allergens: string[];
+  spice_level: number;
+};
+
+export type Cart = { items: Dish[]; total: number; address?: string };
+export type Update = {
+  tool?: string;
+  reply?: string;
+  dishes?: Dish[];
+  cart?: Cart;
+  preview?: string;
+  extra?: boolean;
+  order?: string;
+};
+
+export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
+
+export async function startSession(profile: Preferences): Promise<string> {
+  const response = await fetch(api + "/api/eval/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(profile),
+  });
+  if (!response.ok) throw Error("Could not start session");
+  return (await response.json()).token;
+}
+
+export async function* chat(token: string, text: string, preview?: string, order?: string) {
+  const response = await fetch(api + "/api/chat", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ text, preview, order }),
+  });
+  if (!response.ok || !response.body) throw Error("Chat unavailable");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const frames = (buffer + value).split("\n\n");
+    buffer = frames.pop() || "";
+    for (const frame of frames) {
+      if (frame.startsWith("data: ")) yield JSON.parse(frame.slice(6)) as Update;
+    }
+  }
+}
