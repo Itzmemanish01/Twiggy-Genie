@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from app.agent.preferences import MORE_OPTIONS, extract_exclusions, previous_search, remember_search
 
 router = APIRouter()
+MEAL_WORDS = {"food", "meal", "meals", "breakfast", "lunch", "dinner", "brunch", "dish", "dishes"}
 
 
 class Message(BaseModel):
@@ -25,38 +26,51 @@ def event(**payload):
     return "data: " + json.dumps(payload) + "\n\n"
 
 
-async def search_parameters(text, session):
-    if os.getenv("GEMINI_API_KEY"):
-        from google import genai
-        from google.genai import types
+async def gemini_search(text, session, previous):
+    from google import genai
+    from google.genai import types
 
-        tools = await session.list_tools()
-        search = next(t for t in tools.tools if t.name == "search_restaurants")
-        declaration = types.FunctionDeclaration(
-            name=search.name, description=search.description, parameters_json_schema=search.inputSchema
-        )
-        async with genai.Client().aio as client:
-            response = await client.models.generate_content(
-                model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-                contents=text,
-                config=types.GenerateContentConfig(
-                    system_instruction="Use search_restaurants for a clear meal search. Use a short dish substring as query. For spicy use min_spice 4. If ambiguous, ask one question.",
-                    tools=[types.Tool(function_declarations=[declaration])],
+    tools = await session.list_tools()
+    search = next(t for t in tools.tools if t.name == "search_restaurants")
+    declaration = types.FunctionDeclaration(
+        name=search.name, description=search.description, parameters_json_schema=search.inputSchema
+    )
+    async with genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": 15000}).aio as client:
+        response = await client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
+            contents=json.dumps({"previous_search": previous, "request": text}),
+            config=types.GenerateContentConfig(
+                system_instruction=(
+                    "You are Twiggy Genie. Call search_restaurants for meal requests including "
+                    "requests with just a price or time constraint. For follow-ups reuse previous "
+                    "filters unless changed. Use a short literal dish or restaurant substring for "
+                    "query. Omit query for generic requests such as breakfast, lunch or dinner. "
+                    "For South Indian breakfast use only cuisine='South Indian'. "
+                    "Prices are whole rupees, so under 500 means max_price 499. For spicy use "
+                    "min_spice 4. If ambiguous ask one concise food-related clarifying question. "
+                    "Do not claim to have found dishes, changed carts or placed orders."
                 ),
-            )
-        if not response.function_calls:
-            return None
-        return response.function_calls[0].args or {}
-
-    return local_search(text)
+                tools=[types.Tool(function_declarations=[declaration])],
+            ),
+        )
+    if not response.function_calls:
+        question = (response.text or "").strip()
+        return None, question if question.endswith("?") else "What dish or cuisine would you like?"
+    params = {k: v for k, v in (response.function_calls[0].args or {}).items() if v is not None}
+    # The catalogue has no meal-time labels. Only search names for specific foods.
+    if str(params.get("query", "")).strip().casefold() in MEAL_WORDS:
+        params.pop("query")
+    if MORE_OPTIONS.search(text):
+        params = {**previous, **params}
+    return params, ""
 
 
 def local_search(text):
     params = {}
-    budget = re.search(r"(under|below|within)\s*(?:rs\.?|₹)?\s*(\d+)(?!\d|\s*min)", text)
+    budget = re.search(r"(under|below|within)\s*(?:rs\.?|₹)?\s*(\d+(?:,\d+)*)(?!\d|,\d|\s*(?:min|hour))", text)
     minutes = re.search(r"(\d+)\s*min", text)
     if budget:
-        params["max_price"] = int(budget[2]) - int(budget[1] != "within")
+        params["max_price"] = int(budget[2].replace(",", "")) - int(budget[1] != "within")
     if minutes:
         params["max_eta"] = int(minutes[1])
     if "spicy" in text:
@@ -139,11 +153,29 @@ async def respond(message, session, token):
     elif text == "preview":
         tool, args = "preview_order", {}
     else:
-        if declared or MORE_OPTIONS.search(text):
-            params = await run_in_threadpool(previous_search, token) or {}
-            params.update(local_search(meal) or {})
+        previous = await run_in_threadpool(previous_search, token) or {}
+        if declared:
+            params = {**previous, **(local_search(meal) or {})}
+        elif os.getenv("GEMINI_API_KEY"):
+            from google.genai.errors import APIError
+
+            try:
+                params, question = await gemini_search(text, session, previous)
+            except (APIError, httpx.HTTPError, TimeoutError):
+                yield event(reply="Gemini is unavailable right now. Please retry your search shortly.")
+                return
+            if params is None:
+                yield event(reply=question)
+                return
+            # Keep explicit numeric limits exact even when the model rounds them.
+            limits = local_search(text) or {}
+            for key in ("max_price", "max_eta"):
+                if key in limits:
+                    params[key] = limits[key]
+        elif MORE_OPTIONS.search(text):
+            params = {**previous, **(local_search(text) or {})}
         else:
-            params = await search_parameters(text, session)
+            params = local_search(text)
         if params is None:
             yield event(reply="What dish or cuisine would you like?")
             return

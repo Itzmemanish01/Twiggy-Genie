@@ -30,7 +30,7 @@ npm.cmd --prefix frontend run dev
 
 Open http://localhost:5173. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. To check the frontend build run `npm.cmd --prefix frontend run build`.
 
-Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini selects search parameters. Cart actions and approval use explicit commands. MCP_URL defaults to http://127.0.0.1:8000/mcp. The browser uses a temporary test account for each new demo. Sign-up and login are available through the API.
+Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini uses the current request and previous search filters to call the search tool or ask a clarifying question. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. Allergy declarations, cart actions and approval use explicit rules. MCP_URL defaults to http://127.0.0.1:8000/mcp. The browser uses a temporary test account for each new demo. Sign-up and login are available through the API.
 
 Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
 
