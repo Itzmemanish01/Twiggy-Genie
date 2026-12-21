@@ -14,7 +14,21 @@ async def test_public_routes():
         response.raise_for_status()
         assert response.json()["status"] == "ok"
 
-    async with streamable_http_client(f"{base_url}/mcp") as (read, write, _):
+        assert (await client.post(f"{base_url}/mcp")).status_code == 401
+        profile = {"city": "Bengaluru", "diet": "veg", "allergens": ["peanuts"]}
+        tokens = [(await client.post(f"{base_url}/api/eval/token", json=profile)).json()["token"]
+                  for _ in range(2)]
+        users = []
+        for token in tokens:
+            client.headers["Authorization"] = f"Bearer {token}"
+            users.append((await client.get(f"{base_url}/api/profile")).json())
+        assert users[0]["id"] != users[1]["id"]
+        assert users[0]["allergens"] == ["peanut"]
+        await check_mcp(base_url, client)
+
+
+async def check_mcp(base_url, client):
+    async with streamable_http_client(f"{base_url}/mcp", http_client=client) as (read, write, _):
         async with ClientSession(read, write) as session:
             result = await session.initialize()
             assert result.serverInfo.name == "Twiggy"
