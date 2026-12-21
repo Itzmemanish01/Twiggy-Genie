@@ -1,0 +1,10 @@
+fastapi
+python-dotenv
+uvicorn[standard]
+mcp>=1.12,<2
+sqlalchemy>=2
+psycopg[binary]
+alembic
+google-genai
+pytest
+pytest-asyncio
