@@ -2,7 +2,7 @@
 
 Folder scaffold for the AccioJob food-ordering assistant. The planned stack uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses and tool activity stream to the frontend over SSE.
 
-The baseline exposes a health check and an empty MCP server. The React page displays the API connection status. Ordering, authentication and database migrations are planned.
+The baseline exposes a health check and an empty MCP server. The React page displays the API connection status. The catalogue migration and seed script are available. Ordering and authentication are planned.
 
 ## Local setup on Windows
 
@@ -24,6 +24,22 @@ npm.cmd --prefix frontend run dev
 Open http://localhost:5173 and check for “API connected”. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. Use an MCP client for the latter. To check the frontend build run `npm.cmd --prefix frontend run build`.
 
 For later integration copy `backend/.env.example` to `backend/.env` and configure PostgreSQL and Gemini there. Put restaurant and dish JSON in `data/raw/` and sample intents in `evals/cases/`. These local inputs are ignored by Git.
+
+## Load the Twiggy v1 catalogue
+
+Extract `restaurants.json` and `dishes.json` directly into `data/raw/` and `intents.json` into `evals/cases/`. From the repository root, validate the supplied IDs, restaurant links and sample case structure with
+
+```powershell
+backend/.venv/Scripts/python.exe backend/scripts/seed.py --check
+```
+
+Set `DATABASE_URL` in `backend/.env` to a PostgreSQL connection URI for the intended Twiggy database. Run the following to apply the catalogue schema and insert or update rows by their original IDs in one transaction.
+
+```powershell
+backend/.venv/Scripts/python.exe backend/scripts/seed.py
+```
+
+The import converts whole rupees to integer paise, preserves spice level zero found in v1 and stores descriptions as untrusted text. Rerunning refreshes matching rows and leaves unrelated records alone. Sample intents stay in the evaluation folder.
 
 ## Project structure
 
