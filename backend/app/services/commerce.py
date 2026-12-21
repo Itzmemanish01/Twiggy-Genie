@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import math
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -9,6 +9,12 @@ from pydantic import BaseModel, Field
 from app.core.accounts import current_user, database
 
 Quantity = Annotated[int, Field(ge=1, le=100)]
+Allergen = Literal["peanut", "tree_nut", "egg", "dairy", "gluten", "soy", "shellfish"]
+
+
+class Exclusions(BaseModel):
+    allergens: list[str]
+    removed: list[str]
 
 
 class Dish(BaseModel):
@@ -111,9 +117,32 @@ def get_menu(restaurant_id: str) -> Menu:
 
 
 def lock_cart(db):
-    uid = current_user.get()["id"]
+    user = current_user.get()
+    uid = user["id"]
     db.execute("INSERT INTO carts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (uid,))
-    return db.execute("SELECT version FROM carts WHERE user_id=%s FOR UPDATE", (uid,)).fetchone()["version"]
+    version = db.execute("SELECT version FROM carts WHERE user_id=%s FOR UPDATE", (uid,)).fetchone()["version"]
+    # A simultaneous allergy update may have committed since authentication.
+    user["allergens"] = db.execute("SELECT allergens FROM users WHERE id=%s", (uid,)).fetchone()["allergens"]
+    return version
+
+
+def add_allergens(allergens: Annotated[list[Allergen], Field(min_length=1)]) -> Exclusions:
+    """Add user-declared exclusions to the profile and remove conflicting cart items."""
+    user = current_user.get()
+    uid = user["id"]
+    with database() as db:
+        lock_cart(db)
+        combined = sorted(set(user["allergens"]).union(allergens))
+        if combined == sorted(user["allergens"]):
+            return Exclusions(allergens=combined, removed=[])
+        db.execute("UPDATE users SET allergens=%s WHERE id=%s", (combined, uid))
+        removed = db.execute("""
+            DELETE FROM cart_items c USING dishes d
+            WHERE c.user_id=%s AND c.dish_id=d.id AND d.allergens && %s::text[]
+            RETURNING d.name
+        """, (uid, combined)).fetchall()
+        db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (uid,))
+        return Exclusions(allergens=combined, removed=[row["name"] for row in removed])
 
 
 def basket(db):

@@ -1,4 +1,5 @@
 .conversation { padding: 20px 0 0; overflow-wrap: anywhere; }
+.exclusions { margin: 7px auto 0; color: var(--dark); font-size: 13px; }
 .preferences-link, .suggestions button, .dish-action button {
   font-size: 13px;
   padding: 10px 15px;

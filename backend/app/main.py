@@ -26,7 +26,7 @@ app.include_router(router)
 app.include_router(chat_router)
 
 for handler in (
-    commerce.search_restaurants, commerce.get_menu, commerce.add_to_cart,
+    commerce.search_restaurants, commerce.get_menu, commerce.add_allergens, commerce.add_to_cart,
     commerce.edit_cart, commerce.view_cart, commerce.preview_order,
     commerce.place_order, commerce.track_order, commerce.cancel_order,
 ):

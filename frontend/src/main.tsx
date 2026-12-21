@@ -38,10 +38,12 @@ function App() {
       {(!token || editing) && <PreferencesForm initial={profile} onStart={start}
         onBack={editing ? () => setEditing(false) : undefined} />}
       {token && <div hidden={editing}>
-        <Conversation key={token} token={token} profile={profile} onEdit={() => {
-          setEditing(true);
-          window.scrollTo(0, 0);
-        }}/>
+        <Conversation key={token} token={token} profile={profile}
+          onAllergens={allergens => setProfile(previous => ({ ...previous, allergens }))}
+          onEdit={() => {
+            setEditing(true);
+            window.scrollTo(0, 0);
+          }}/>
       </div>}
     </main>
     {help && <Modal title="How it works" close={() => setHelp(false)}>

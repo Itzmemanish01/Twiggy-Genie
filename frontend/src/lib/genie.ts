@@ -22,6 +22,7 @@ export type Dish = {
 
 export type Cart = { items: Dish[]; total: number; address?: string };
 export type Update = {
+  allergens?: string[];
   tool?: string;
   reply?: string;
   dishes?: Dish[];

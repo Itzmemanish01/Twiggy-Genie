@@ -21,3 +21,34 @@ def test_demo_chat():
         preview = chat("preview")[-1]["preview"]
         order = chat("yes", preview=preview)[-1]["order"]
         assert chat("track", order=order)[-1]["reply"] == "Placed"
+
+
+def test_followup_allergy_filters_menu_cart_and_checkout():
+    with httpx.Client(base_url=os.getenv("TEST_API_URL", "http://127.0.0.1:8000"), timeout=30) as client:
+        profile = {"city": "Bengaluru", "diet": "veg", "budget": 1000, "allergens": ["soy"]}
+        token = client.post("/api/eval/token", json=profile).json()["token"]
+        client.headers["Authorization"] = "Bearer " + token
+
+        def chat(text):
+            response = client.post("/api/chat", json={"text": text})
+            response.raise_for_status()
+            return [json.loads(line[6:]) for line in response.text.splitlines() if line]
+
+        chat("hey i wanted a meal under 300 rupees")
+        assert chat("add D0010")[-1]["cart"]["total"] == 228
+        preview = chat("preview")[-1]["preview"]
+        events = chat("i am allergen to peanut")
+        assert "peanut" in events[-1]["reply"]
+        assert "Removed" in events[-1]["reply"]
+        assert client.get("/api/profile").json()["allergens"] == ["peanut", "soy"]
+        assert client.post("/api/view_cart").json()["items"] == []
+        assert client.post("/api/add_to_cart", params={"dish_id": "D0010"}).status_code == 422
+        assert client.post("/api/place_order", params={"confirmation_id": preview}).status_code == 422
+        for response in [events, chat("give me the options")]:
+            assert response[-1]["dishes"]
+            for dish in response[-1]["dishes"]:
+                assert dish["price"] < 300
+                assert not {"peanut", "soy"}.intersection(dish["allergens"])
+
+        chat("I'm allergic to gluten and tree nuts")
+        assert client.get("/api/profile").json()["allergens"] == ["gluten", "peanut", "soy", "tree_nut"]

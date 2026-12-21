@@ -8,7 +8,12 @@ import { chat, money, type Cart, type Dish, type Preferences, type Update } from
 import { Modal } from "../Modal";
 import "./chat.css";
 
-type Props = { profile: Preferences; token: string; onEdit: () => void };
+type Props = {
+  profile: Preferences;
+  token: string;
+  onEdit: () => void;
+  onAllergens: (allergens: string[]) => void;
+};
 type Turn = { prompt: string; tools: string[]; reply?: string; dishes?: Dish[] };
 
 function DishOption({ dish, cart, busy, add }: {
@@ -32,7 +37,7 @@ function DishOption({ dish, cart, busy, add }: {
   </article>;
 }
 
-export function Conversation({ profile, token, onEdit }: Props) {
+export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [cart, setCart] = useState<Cart>({ items: [], total: 0 });
   const [preview, setPreview] = useState<string>();
@@ -68,7 +73,7 @@ export function Conversation({ profile, token, onEdit }: Props) {
         return [...previous.slice(0, -1), {
           prompt: turn.prompt,
           tools: data.tool ? [...turn.tools, data.tool] : turn.tools,
-          reply: data.reply,
+          reply: data.reply ?? turn.reply,
           dishes: data.dishes,
         }];
       });
@@ -76,6 +81,7 @@ export function Conversation({ profile, token, onEdit }: Props) {
 
     try {
       for await (const update of chat(token, command.trim(), preview, order)) {
+        if (update.allergens) onAllergens(update.allergens);
         if (update.tool || update.reply) updateTurn(update);
         if (update.cart) {
           setCart(update.cart);
@@ -112,6 +118,9 @@ export function Conversation({ profile, token, onEdit }: Props) {
       <MapPin size={15}/>{profile.city} · {diets[profile.diet].label} · {money(profile.budget)}
       <SlidersHorizontal size={15}/>
     </button>
+    {profile.allergens.length > 0 && <p className="exclusions" role="status">
+      Excluding {profile.allergens.join(", ").replaceAll("_", " ")}
+    </p>}
     {!turns.length && <div className="welcome">
       <img className="mascot" src="/genie.png" alt=""/>
       <h1>What are you <em>craving?</em></h1>
@@ -129,7 +138,8 @@ export function Conversation({ profile, token, onEdit }: Props) {
         </div>}
         {turn.reply && <p className="reply">{turn.reply}</p>}
         {!!turn.dishes?.length && <div className="results">
-          {turn.dishes.map(dish => <DishOption key={dish.dish_id} dish={dish} busy={busy} cart={cart}
+          {turn.dishes.filter(dish => !dish.allergens.some(tag => profile.allergens.includes(tag)))
+            .map(dish => <DishOption key={dish.dish_id} dish={dish} busy={busy} cart={cart}
             add={() => send("Add " + dish.dish_id, "Add " + dish.name)} />)}
         </div>}
       </div>)}

@@ -8,6 +8,9 @@ from fastapi.responses import StreamingResponse
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from app.agent.preferences import MORE_OPTIONS, extract_exclusions, previous_search, remember_search
 
 router = APIRouter()
 
@@ -45,6 +48,10 @@ async def search_parameters(text, session):
             return None
         return response.function_calls[0].args or {}
 
+    return local_search(text)
+
+
+def local_search(text):
     params = {}
     budget = re.search(r"(under|below|within)\s*(?:rs\.?|₹)?\s*(\d+)(?!\d|\s*min)", text)
     minutes = re.search(r"(\d+)\s*min", text)
@@ -64,8 +71,11 @@ async def search_parameters(text, session):
     return params or None
 
 
-async def respond(message, session):
+async def respond(message, session, token):
     text = message.text.strip().lower()
+    if text in {"exit", "quit", "bye"}:
+        yield event(reply="I’ll pause here. You can return to your cart or start a new chat from preferences.")
+        return
     if text in {"yes", "confirm", "yes again"} and message.preview:
         yield event(tool="place_order")
         result = await session.call_tool("place_order", {
@@ -90,6 +100,26 @@ async def respond(message, session):
                     result.structuredContent["status"].replace("_", " ").title())
         return
 
+    declared, meal = extract_exclusions(text)
+    if declared == []:
+        yield event(reply="I couldn’t identify that allergy. I can filter peanuts, tree nuts, dairy, eggs, "
+                    "gluten, soy and shellfish. Try “avoid peanuts” or select a filter in preferences.")
+        return
+    acknowledgement = ""
+    if declared:
+        yield event(tool="add_allergens")
+        result = await session.call_tool("add_allergens", {"allergens": declared})
+        if result.isError:
+            yield event(reply="I couldn’t save the allergy filter. Please try again before ordering.")
+            return
+        data = result.structuredContent
+        yield event(allergens=data["allergens"])
+        labels = ", ".join(tag.replace("_", " ") for tag in data["allergens"])
+        acknowledgement = f"I’m excluding dishes tagged with {labels}. "
+        if data["removed"]:
+            acknowledgement += "Removed from your cart: " + ", ".join(data["removed"]) + ". "
+        yield event(reply=acknowledgement)
+
     yield event(tool="view_cart")
     cart = (await session.call_tool("view_cart", {})).structuredContent
     yield event(cart=cart)
@@ -109,15 +139,23 @@ async def respond(message, session):
     elif text == "preview":
         tool, args = "preview_order", {}
     else:
-        params = await search_parameters(text, session)
+        if declared or MORE_OPTIONS.search(text):
+            params = await run_in_threadpool(previous_search, token) or {}
+            params.update(local_search(meal) or {})
+        else:
+            params = await search_parameters(text, session)
         if params is None:
             yield event(reply="What dish or cuisine would you like?")
             return
         yield event(tool="search_restaurants")
         result = await session.call_tool("search_restaurants", params)
-        dishes = [] if result.isError else result.structuredContent["dishes"][:4]
-        yield event(reply="Which would you like?" if dishes else "No matches. What would you like to change?",
-                    dishes=dishes)
+        if result.isError:
+            yield event(reply=acknowledgement + "I couldn’t refresh the menu. Please try again.")
+            return
+        await run_in_threadpool(remember_search, token, params)
+        dishes = result.structuredContent["dishes"][:4]
+        question = "Which would you like?" if dishes else "No matches. What would you like to change?"
+        yield event(reply=acknowledgement + question, dishes=dishes)
         return
 
     yield event(tool=tool)
@@ -146,7 +184,7 @@ async def chat(message: Message, request: Request):
                 async with streamable_http_client(url, http_client=client) as (read, write, _):
                     async with ClientSession(read, write) as session:
                         await session.initialize()
-                        async for chunk in respond(message, session):
+                        async for chunk in respond(message, session, headers["Authorization"].split(" ", 1)[1]):
                             yield chunk
         except Exception:
             yield event(reply="Connection interrupted. Check your cart before retrying.")
