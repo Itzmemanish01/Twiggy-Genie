@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from app.core.accounts import authenticate, current_user, router
 from app.services import commerce
+from app.agent.chat import router as chat_router
 from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.fastmcp import FastMCP
 
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Twiggy", lifespan=lifespan)
 app.include_router(router)
+app.include_router(chat_router)
 
 for handler in (
     commerce.search_restaurants, commerce.get_menu, commerce.add_to_cart,

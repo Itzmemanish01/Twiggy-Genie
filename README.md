@@ -2,7 +2,7 @@
 
 Folder scaffold for the AccioJob food-ordering assistant. The planned stack uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses and tool activity stream to the frontend over SSE.
 
-The baseline exposes a health check and an empty MCP server. The React page displays the API connection status. The catalogue migration and seed script are available. Ordering and authentication are planned.
+The local ordering demo uses an evaluation profile, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
 ## Local setup on Windows
 
@@ -11,6 +11,13 @@ From the project root, use Python 3.12 and Node.js with npm. In the first PowerS
 ```powershell
 python -m venv backend/.venv
 backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+```
+
+Skip the copy if you already have a local environment file. Set DATABASE_URL to a running PostgreSQL database, follow the import instructions below and then run
+
+```powershell
+backend/.venv/Scripts/python.exe backend/scripts/migrate.py
 backend/.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir backend --reload
 ```
 
@@ -21,9 +28,17 @@ npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend run dev
 ```
 
-Open http://localhost:5173 and check for “API connected”. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. Use an MCP client for the latter. To check the frontend build run `npm.cmd --prefix frontend run build`.
+Open http://localhost:5173. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. To check the frontend build run `npm.cmd --prefix frontend run build`.
 
-For later integration copy `backend/.env.example` to `backend/.env` and configure PostgreSQL and Gemini there. Put restaurant and dish JSON in `data/raw/` and sample intents in `evals/cases/`. These local inputs are ignored by Git.
+Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini selects search parameters. Cart actions and approval use explicit commands. MCP_URL defaults to http://127.0.0.1:8000/mcp. The browser uses a temporary test account for each new demo. Sign-up and login are available through the API.
+
+Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
+
+## Catalogue observations and baseline assumptions
+
+The supplied v1 data includes 430 dishes with zero spice, nine closed restaurants, eight descriptions with appended instructions and 882 repeated name entries within menus. Tools omit descriptions and identify items by ID. The 40 cases use 13 distinct request texts. “Spice House 7” has no exact match in v1.
+
+The simulator uses is_open as the availability flag. Missing coordinates default to the mean restaurant location in the city. ETA adds three minutes per kilometre to preparation time. A cart uses one restaurant and the profile budget is a hard limit. A five-minute preview captures the complete cart snapshot and version. Orders store the purchased items in that snapshot. Status advances each minute until delivery and cancellation is available until dispatch.
 
 ## Load the Twiggy v1 catalogue
 
