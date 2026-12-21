@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
-  ArrowRight, Bean, Check, ChevronDown, Drumstick, Egg, EggFried, Leaf,
+  ArrowRight, Bean, Check, ChevronDown, Drumstick, Egg, EggFried, Leaf, Sparkles,
   LoaderCircle, MapPin, Milk, Minus, Nut, Plus, Shrimp, Sprout, Wheat,
 } from "lucide-react";
 import { startSession, type Preferences } from "../../lib/genie";
@@ -24,7 +24,7 @@ const allergens = {
 
 type Props = {
   initial: Preferences;
-  onStart: (profile: Preferences, token: string) => void;
+  onStart: (profile: Preferences, token: string, chatFirst: boolean) => void;
   onBack?: () => void;
 };
 
@@ -36,14 +36,15 @@ export function PreferencesForm({ initial, onStart, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setError("");
     setBusy(true);
     const profile = { city, budget: Number(budget), diet, allergens: excluded };
     try {
-      onStart(profile, await startSession(profile));
+      const chatFirst = (event.nativeEvent as SubmitEvent).submitter?.id === "start-chat";
+      onStart(profile, await startSession(profile), chatFirst);
     } catch {
       setError("Couldn’t connect to Genie. Check your connection and try again.");
       setBusy(false);
@@ -58,8 +59,8 @@ export function PreferencesForm({ initial, onStart, onBack }: Props) {
     <img className="mascot" src="/genie.png" alt="" />
     <h1>{onBack ? <>Update your <em>preferences</em></> : <>Let’s set your <em>table</em></>}</h1>
     <p className="subtitle">{onBack
-      ? "Starting a new chat clears your current conversation and cart."
-      : "Tell Genie your preferences for personalised food picks."}</p>
+      ? "Applying new preferences starts a fresh session and clears your cart."
+      : "Find restaurants that match your taste and budget."}</p>
     <form className="panel preferences" onSubmit={submit}>
       <fieldset disabled={busy}>
         <div className="profile-row">
@@ -119,11 +120,14 @@ export function PreferencesForm({ initial, onStart, onBack }: Props) {
           </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
-        <button className="primary" type="submit">
-          {busy ? <>Connecting <LoaderCircle className="spin" size={20}/></> :
-            <>{onBack ? "Start new chat" : "Chat with Genie"} <ArrowRight size={20}/></>}
-        </button>
-        {onBack && <button className="text-button" type="button" onClick={onBack}>Back to my chat</button>}
+        <div className="start-actions">
+          <button className="primary" type="submit">
+            {busy ? <>Connecting <LoaderCircle className="spin" size={20}/></> :
+              <>Find restaurants <ArrowRight size={20}/></>}
+          </button>
+          <button id="start-chat" type="submit"><Sparkles size={18}/>Chat with Genie</button>
+        </div>
+        {onBack && <button className="text-button" type="button" onClick={onBack}>Keep current preferences</button>}
       </fieldset>
     </form>
   </section>;

@@ -1,43 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, Check, ChevronRight, Clock3, Flame, LoaderCircle, MapPin, Minus,
-  Plus, ShoppingBag, SlidersHorizontal, Sparkles, Trash2,
+  ArrowUp, Check, ChevronRight, LoaderCircle, MapPin, Minus,
+  Plus, ShoppingBag, SlidersHorizontal, Sparkles, Store, Trash2,
 } from "lucide-react";
 import { diets } from "../../features/profile/PreferencesForm";
 import { chat, money, type Cart, type Dish, type Preferences, type Update } from "../../lib/genie";
 import { Modal } from "../Modal";
+import { Restaurants } from "../Restaurants";
+import { DishOption } from "../DishOption";
 import "./chat.css";
 
 type Props = {
   profile: Preferences;
+  chatFirst: boolean;
   token: string;
   onEdit: () => void;
   onAllergens: (allergens: string[]) => void;
 };
 type Turn = { prompt: string; tools: string[]; reply?: string; dishes?: Dish[] };
 
-function DishOption({ dish, cart, busy, add }: {
-  dish: Dish; cart: Cart; busy: boolean; add: () => void;
-}) {
-  const otherRestaurant = cart.items.length > 0 && cart.items[0].restaurant_id !== dish.restaurant_id;
-  const count = cart.items.find(item => item.dish_id === dish.dish_id)?.quantity || 0;
-  return <article className="dish">
-    <small><Clock3 size={14}/>{dish.eta_minutes} min <Flame size={14}/>Spice {dish.spice_level}/5</small>
-    <h3>{dish.name}</h3>
-    <p>{dish.restaurant}</p>
-    <p>{dish.veg_type === "veg" ? "Vegetarian" : dish.veg_type === "egg" ? "Egg" : "Non-veg"}
-      {dish.allergens.length > 0 && " · Contains " + dish.allergens.join(", ").replaceAll("_", " ")}</p>
-    <div className="dish-action">
-      <strong>{money(dish.price)}</strong>
-      <button disabled={busy || otherRestaurant} aria-label={"Add " + dish.name} onClick={add}>
-        {count ? count + " in cart" : "Add"} <Plus size={16}/>
-      </button>
-    </div>
-    {otherRestaurant && <small>Clear your cart to switch restaurants.</small>}
-  </article>;
-}
-
-export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
+export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }: Props) {
+  const [inChat, setInChat] = useState(chatFirst);
+  const [browsed, setBrowsed] = useState(!chatFirst);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [cart, setCart] = useState<Cart>({ items: [], total: 0 });
   const [preview, setPreview] = useState<string>();
@@ -52,12 +36,23 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
   const count = cart.items.reduce((sum, dish) => sum + dish.quantity, 0);
 
   useEffect(() => {
-    if (!turns.length || reviewing) return;
+    if (!inChat || !turns.length || reviewing) return;
     end.current?.scrollIntoView({
       block: "end",
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
-  }, [turns, reviewing, busy]);
+  }, [turns, reviewing, busy, inChat]);
+
+  function switchView(chat: boolean) {
+    if (!chat) setBrowsed(true);
+    setInChat(chat);
+    setNotice("");
+    window.scrollTo(0, 0);
+  }
+
+  function addDish(dish: Dish) {
+    send("Add " + dish.dish_id, "Add " + dish.name);
+  }
 
   async function send(command: string, prompt = command) {
     if (busy || !command.trim()) return;
@@ -95,12 +90,13 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
         if (update.order) {
           setOrder(update.order);
           setStatus("Placed");
+          setInChat(true);
         }
         if (["track", "cancel"].includes(command.trim().toLowerCase()) && update.reply &&
             ["Placed", "Accepted", "Preparing", "Out For Delivery", "Delivered", "Cancelled"].includes(update.reply)) {
           setStatus(update.reply);
         }
-        if (reviewing && update.reply && !update.order && !update.preview && update.reply !== "Cart updated.") {
+        if ((!inChat || reviewing) && update.reply && !update.order && !update.preview && update.reply !== "Cart updated.") {
           setNotice(update.reply);
         }
       }
@@ -114,6 +110,10 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
   }
 
   return <section className="conversation enter">
+    <nav className="mode-switch" aria-label="Ordering options">
+      <button aria-pressed={!inChat} onClick={() => switchView(false)}><Store size={17}/>Restaurants</button>
+      <button aria-pressed={inChat} onClick={() => switchView(true)}><Sparkles size={17}/>Chat with Genie</button>
+    </nav>
     <button className="preferences-link" disabled={busy} onClick={onEdit} aria-label="Edit preferences">
       <MapPin size={15}/>{profile.city} · {diets[profile.diet].label} · {money(profile.budget)}
       <SlidersHorizontal size={15}/>
@@ -121,16 +121,20 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
     {profile.allergens.length > 0 && <p className="exclusions" role="status">
       Excluding {profile.allergens.join(", ").replaceAll("_", " ")}
     </p>}
-    {!turns.length && <div className="welcome">
+    {browsed && <div hidden={inChat}>
+      <Restaurants token={token} profile={profile} cart={cart} busy={busy} add={addDish}/>
+    </div>}
+    {inChat && !turns.length && <div className="welcome">
       <img className="mascot" src="/genie.png" alt=""/>
       <h1>What are you <em>craving?</em></h1>
       <p className="subtitle">Tell me a dish, a budget or how soon you’d like to eat.</p>
       <div className="suggestions">
-        {["Dosa under ₹400", "Something spicy in 30 min", "Biryani"].map(text =>
+        {[profile.diet === "nonveg" ? "Chicken" : profile.diet === "eggetarian" ? "Egg fried rice" : "Dosa",
+          "Something spicy in 30 min", "What’s available today?"].map(text =>
           <button key={text} onClick={() => send(text)}>{text}<ChevronRight size={16}/></button>)}
       </div>
     </div>}
-    <div role="log" aria-label="Chat with Genie">
+    <div role="log" aria-label="Chat with Genie" hidden={!inChat}>
       {turns.map((turn, i) => <div className="turn" key={i}>
         <p className="request">{turn.prompt}</p>
         {turn.tools.length > 0 && <div className="trace" aria-label="Tool activity">
@@ -139,8 +143,7 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
         {turn.reply && <p className="reply">{turn.reply}</p>}
         {!!turn.dishes?.length && <div className="results">
           {turn.dishes.filter(dish => !dish.allergens.some(tag => profile.allergens.includes(tag)))
-            .map(dish => <DishOption key={dish.dish_id} dish={dish} busy={busy} cart={cart}
-            add={() => send("Add " + dish.dish_id, "Add " + dish.name)} />)}
+            .map(dish => <DishOption key={dish.dish_id} choices={[dish]} busy={busy} cart={cart} add={addDish}/>)}
         </div>}
       </div>)}
       {busy && <LoaderCircle className="spin" size={20} aria-label="Waiting for Genie"/>}
@@ -155,11 +158,13 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
       </>}
     </section>}
     <div className="dock">
+      {!inChat && !reviewing && notice && <p className="cart-notice" role="status">{notice}</p>}
+      {!inChat && busy && <LoaderCircle className="spin" size={20} aria-label="Updating cart"/>}
       {count > 0 && <button className="cart-bar" onClick={() => setReviewing(true)} disabled={busy}>
         <ShoppingBag size={18}/> View cart · {count} {count === 1 ? "item" : "items"} · {money(cart.total)}
         <ChevronRight size={18}/>
       </button>}
-      <form className="composer" onSubmit={event => {
+      {inChat && <form className="composer" onSubmit={event => {
         event.preventDefault();
         if (!draft.trim() || busy) return;
         send(draft.trim());
@@ -169,7 +174,7 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
         <input aria-label="Message Genie" value={draft} onChange={e => setDraft(e.target.value)}
           placeholder="Ask Genie for a meal…" maxLength={500}/>
         <button aria-label="Send" disabled={busy || !draft.trim()}><ArrowUp size={22}/></button>
-      </form>
+      </form>}
     </div>
     <div ref={end}/>
     {reviewing && <Modal title={preview ? "Review your order" : "Your cart"} close={() => setReviewing(false)}>
@@ -180,9 +185,10 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
         <div className="quantity">
           <button aria-label={"Remove " + item.name} disabled={busy}
             onClick={() => send("Remove " + item.dish_id, "Remove " + item.name)}><Trash2 size={16}/></button>
-          {cart.items.length === 1 && item.quantity > 1 &&
-            <button aria-label="Decrease quantity" disabled={busy}
-              onClick={() => send("Set " + (item.quantity - 1))}><Minus size={16}/></button>}
+          {item.quantity > 1 &&
+            <button aria-label={"Decrease " + item.name} disabled={busy}
+              onClick={() => send("Set " + item.dish_id + " " + (item.quantity - 1),
+                "Change " + item.name + " to " + (item.quantity - 1))}><Minus size={16}/></button>}
           {item.quantity} × {money(item.price)}
           <button aria-label={"Increase " + item.name} disabled={busy}
             onClick={() => send("Add " + item.dish_id, "Add another " + item.name)}><Plus size={16}/></button>
@@ -196,7 +202,7 @@ export function Conversation({ profile, token, onEdit, onAllergens }: Props) {
         {busy ? <LoaderCircle className="spin" size={20}/> :
           extra ? "Confirm " + money(cart.total) : preview ? "Yes, place order" : "Preview order"}
       </button>
-      <button className="text-button" onClick={() => setReviewing(false)}>Back to chat</button>
+      <button className="text-button" onClick={() => setReviewing(false)}>{inChat ? "Back to chat" : "Keep browsing"}</button>
     </Modal>}
   </section>;
 }

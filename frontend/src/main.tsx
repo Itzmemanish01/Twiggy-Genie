@@ -15,9 +15,11 @@ function App() {
   });
   const [token, setToken] = useState("");
   const [editing, setEditing] = useState(false);
+  const [chatFirst, setChatFirst] = useState(false);
   const [help, setHelp] = useState(false);
 
-  function start(preferences: Preferences, session: string) {
+  function start(preferences: Preferences, session: string, openChat: boolean) {
+    setChatFirst(openChat);
     setProfile(preferences);
     setToken(session);
     setEditing(false);
@@ -38,7 +40,7 @@ function App() {
       {(!token || editing) && <PreferencesForm initial={profile} onStart={start}
         onBack={editing ? () => setEditing(false) : undefined} />}
       {token && <div hidden={editing}>
-        <Conversation key={token} token={token} profile={profile}
+        <Conversation key={token} token={token} profile={profile} chatFirst={chatFirst}
           onAllergens={allergens => setProfile(previous => ({ ...previous, allergens }))}
           onEdit={() => {
             setEditing(true);
@@ -49,7 +51,7 @@ function App() {
     {help && <Modal title="How it works" close={() => setHelp(false)}>
       <div className="instructions">
         <p>Choose your city, budget, diet and any allergens you want Genie to exclude.</p>
-        <p>Ask for a dish, like “Dosa under ₹400”. Pick a result and add it to your cart. Each order comes from one restaurant.</p>
+        <p>Browse matching restaurants or ask Genie for a meal. Both views share a cart, with one restaurant per order.</p>
         <p>Review your cart before confirming. You can track or cancel your simulated order here.</p>
         <p>This demo uses a temporary profile. Refreshing the page starts a new session.</p>
       </div>

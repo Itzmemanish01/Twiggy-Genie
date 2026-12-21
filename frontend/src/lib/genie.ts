@@ -14,6 +14,9 @@ export type Dish = {
   quantity: number;
   restaurant: string;
   restaurant_id: string;
+  cuisine: string;
+  rating: number;
+  jain_friendly: boolean;
   eta_minutes: number;
   veg_type: string;
   allergens: string[];
@@ -33,6 +36,17 @@ export type Update = {
 };
 
 export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
+
+export async function browseDishes(token: string, signal: AbortSignal): Promise<Dish[]> {
+  // The v1 catalogue has 20 restaurants per city with 25 dishes each.
+  const response = await fetch(api + "/api/search_restaurants?limit=500", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+    signal,
+  });
+  if (!response.ok) throw Error("Could not load menus");
+  return (await response.json()).dishes;
+}
 
 export async function startSession(profile: Preferences): Promise<string> {
   const response = await fetch(api + "/api/eval/token", {
