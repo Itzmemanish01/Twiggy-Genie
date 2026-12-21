@@ -63,7 +63,7 @@ def compatible(row, user):
         return row["jain_friendly"] and row["veg_type"] == "veg"
     if user["diet"] == "eggetarian":
         return row["veg_type"] != "nonveg"
-    return user["diet"] == "nonveg" or row["veg_type"] == "veg"
+    return row["veg_type"] == user["diet"]
 
 
 def eta(row, user):
@@ -103,15 +103,17 @@ def list_dish_names() -> DishNames:
 def search_restaurants(query: str = "", cuisine: str = "", veg: bool = False,
                        max_price: float | None = None, min_rating: float = 0,
                        max_eta: int | None = None, min_spice: int = 0, max_spice: int = 5,
-                       preferred_names: list[str] | None = None) -> Menu:
+                       preferred_names: list[str] | None = None,
+                       limit: Annotated[int, Field(ge=1, le=500)] = 20) -> Menu:
     """Search dishes. Prices in rupees, ETA in minutes. preferred_names ranks soft preferences."""
-    limit = current_user.get()["budget"]
+    user = current_user.get()
+    budget = user["budget"]
     if max_price is not None:
-        limit = min(limit, max_price)
+        budget = min(budget, max_price)
     with database() as db:
         matches = [
             dish for dish in catalogue(db)
-            if dish.is_open and dish.price <= limit and dish.rating >= min_rating
+            if dish.is_open and dish.price <= budget and dish.rating >= min_rating
             and (not veg or dish.veg_type == "veg")
             and (max_eta is None or dish.eta_minutes <= max_eta)
             and min_spice <= dish.spice_level <= max_spice
@@ -119,8 +121,25 @@ def search_restaurants(query: str = "", cuisine: str = "", veg: bool = False,
             and query.casefold() in f"{dish.name} {dish.restaurant}".casefold()
         ]
     preferred = set(preferred_names or [])
-    matches.sort(key=lambda d: (d.name.split(" (")[0] not in preferred, d.eta_minutes, d.price))
-    return Menu(dishes=matches[:20])
+    matches.sort(key=lambda d: (
+        d.name.split(" (")[0] not in preferred,
+        user["diet"] == "eggetarian" and d.veg_type != "egg",
+        d.eta_minutes, d.price,
+    ))
+    # Reserve early slots for different cuisines and restaurants before truncating.
+    seen_cuisines = set()
+    seen_restaurants = set()
+    first_choices, other_places, more_dishes = [], [], []
+    for dish in matches:
+        if dish.restaurant_id in seen_restaurants:
+            more_dishes.append(dish)
+        elif dish.cuisine in seen_cuisines:
+            other_places.append(dish)
+        else:
+            first_choices.append(dish)
+        seen_cuisines.add(dish.cuisine)
+        seen_restaurants.add(dish.restaurant_id)
+    return Menu(dishes=(first_choices + other_places + more_dishes)[:limit])
 
 
 def get_menu(restaurant_id: str) -> Menu:

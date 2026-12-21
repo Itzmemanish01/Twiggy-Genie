@@ -73,6 +73,7 @@ async def gemini_search(text, session, previous, pending, names):
         question = (response.text or "").strip()
         return None, question if question.endswith("?") else "What dish or cuisine would you like?"
     params = {k: v for k, v in (response.function_calls[0].args or {}).items() if v is not None}
+    params.pop("limit", None)
     # The catalogue has no meal-time labels. Only search names for specific foods.
     query = str(params.get("query", "")).strip().casefold()
     if query in MEAL_WORDS or query.isdecimal():
@@ -116,7 +117,7 @@ def local_search(text):
         params["max_eta"] = int(minutes[1])
     if "spicy" in text:
         params["min_spice"] = 4
-    if "veg" in text and "non" not in text:
+    if re.search(r"\bveg(?:etarian)?\b", text) and not re.search(r"\bnon[- ]?veg", text):
         params["veg"] = True
     for term in ("egg fried rice", "paneer biryani", "chicken biryani", "dosa", "biryani",
                  "paneer", "rice", "idli", "salad", "prawn", "chicken", "noodles"):
@@ -256,17 +257,17 @@ async def respond(message, session, token):
     cart = (await session.call_tool("view_cart", {})).structuredContent
     yield event(cart=cart)
     add = re.fullmatch(r"add (d\d{4})", text)
-    edit = re.fullmatch(r"(?:make it|set) (two|one|\d+)", text)
+    edit = re.fullmatch(r"(?:make it|set) (?:(d\d{4}) )?(two|one|\d+)", text)
     remove = re.fullmatch(r"remove (d\d{4})", text)
     if add:
         tool, args = "add_to_cart", {"dish_id": add[1].upper()}
     elif edit or remove:
-        if edit and len(cart["items"]) != 1:
+        if edit and not edit[1] and len(cart["items"]) != 1:
             yield event(reply="Which dish should I change?")
             return
-        quantity = edit[1].replace("two", "2").replace("one", "1") if edit else "0"
+        quantity = edit[2].replace("two", "2").replace("one", "1") if edit else "0"
         tool = "edit_cart"
-        args = {"dish_id": remove[1].upper() if remove else cart["items"][0]["dish_id"],
+        args = {"dish_id": (remove[1] if remove else edit[1] or cart["items"][0]["dish_id"]).upper(),
                 "quantity": int(quantity)}
     elif text == "preview":
         tool, args = "preview_order", {}
