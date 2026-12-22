@@ -17,9 +17,9 @@ type Props = {
   initialCart: Cart;
   token: string;
   onEdit: () => void;
-  onAllergens: (allergens: string[]) => void;
+  onProfile: (profile: Preferences) => void;
 };
-type Turn = { prompt: string; tools: string[]; reply?: string; dishes?: Dish[] };
+type Turn = { prompt: string; tools: string[]; reply?: string; dishes?: Dish[]; choices?: string[] };
 
 type View = "chat" | "restaurants" | "orders";
 
@@ -27,7 +27,7 @@ function currentView(): View {
   return location.hash === "#orders" ? "orders" : location.hash === "#chat" ? "chat" : "restaurants";
 }
 
-export function Conversation({ profile, token, initialCart, onEdit, onAllergens }: Props) {
+export function Conversation({ profile, token, initialCart, onEdit, onProfile }: Props) {
   const [view, setView] = useState(currentView);
   const inChat = view === "chat";
   const [browsed, setBrowsed] = useState(view === "restaurants");
@@ -43,12 +43,15 @@ export function Conversation({ profile, token, initialCart, onEdit, onAllergens 
   const [reviewing, setReviewing] = useState(false);
   const [notice, setNotice] = useState("");
   const end = useRef<HTMLDivElement>(null);
+  const latestTurn = useRef<HTMLDivElement>(null);
   const count = cart.items.reduce((sum, dish) => sum + dish.quantity, 0);
 
   useEffect(() => {
     if (!inChat || !turns.length || reviewing) return;
-    end.current?.scrollIntoView({
-      block: "end",
+    // On small screens the dish list can push the saved preferences above the viewport.
+    const showReply = !!turns.at(-1)?.dishes?.length;
+    (showReply ? latestTurn : end).current?.scrollIntoView({
+      block: showReply ? "start" : "end",
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }, [turns, reviewing, busy, inChat]);
@@ -79,7 +82,8 @@ export function Conversation({ profile, token, initialCart, onEdit, onAllergens 
     // Cancellation always goes through the selected receipt and its confirmation dialog.
     // A generic request must never silently cancel the newest of several orders.
     const request = command.trim().toLowerCase();
-    if (/^(?:show (?:me )?)?my orders$|^cancel(?: (?:my )?order)?$/.test(request)
+    if (/^(?:show (?:me )?)?my orders$|^cancel (?:my )?order$/.test(request)
+        || (request === "cancel" && !turns.at(-1)?.choices)
         || (/^track(?: (?:my )?order)?$/.test(request) && active.length > 1)) {
       switchView("orders");
       return;
@@ -98,6 +102,7 @@ export function Conversation({ profile, token, initialCart, onEdit, onAllergens 
           tools: data.tool ? [...turn.tools, data.tool] : turn.tools,
           reply: data.reply ?? turn.reply,
           dishes: data.dishes,
+          choices: data.choices,
         }];
       });
     }
@@ -105,8 +110,14 @@ export function Conversation({ profile, token, initialCart, onEdit, onAllergens 
     try {
       const latest = active[0] ?? orders?.[0];
       const action = /^track (?:my )?order$/.test(request) ? "track" : command.trim();
-      for await (const update of chat(token, action, preview, latest?.order_id)) {
-        if (update.allergens) onAllergens(update.allergens);
+      for await (const update of chat(token, action, preview, action.toLowerCase() === "track" ? latest?.order_id : undefined)) {
+        if (update.profile) {
+          onProfile(update.profile);
+          // Retain the conversation, retiring old menu cards and their Add buttons.
+          setTurns(previous => previous.map(turn => turn.dishes ? { ...turn, dishes: undefined } : turn));
+        } else if (update.allergens) {
+          onProfile({ ...profile, allergens: update.allergens });
+        }
         if (update.tool || update.reply) updateTurn(update);
         if (update.cart) {
           setCart(update.cart);
@@ -153,25 +164,31 @@ export function Conversation({ profile, token, initialCart, onEdit, onAllergens 
     </p>}
     {view === "orders" && <MyOrders {...tracking} token={token} busy={busy} browse={() => switchView("restaurants")}/>}
     {browsed && <div hidden={view !== "restaurants"}>
-      <Restaurants token={token} profile={profile} cart={cart} busy={busy} add={addDish}/>
+      <Restaurants key={[profile.city, profile.diet, profile.budget, ...profile.allergens].join("|")}
+        token={token} profile={profile} cart={cart} busy={busy} add={addDish}/>
     </div>}
     {inChat && !turns.length && <div className="welcome">
       <img className="mascot" src="/genie.png" alt=""/>
       <h1>What are you <em>craving?</em></h1>
-      <p className="subtitle">Tell me a dish, a budget or how soon you’d like to eat.</p>
+      <p className="subtitle">I’ll use your preferences. You can change them here anytime.</p>
       <div className="suggestions">
         {[profile.diet === "nonveg" ? "Chicken" : profile.diet === "eggetarian" ? "Egg fried rice" : "Dosa",
           "Something spicy in 30 min", "What’s available today?"].map(text =>
           <button key={text} onClick={() => send(text)}>{text}<ChevronRight size={16}/></button>)}
+        <button onClick={() => send("Change my preferences")}><SlidersHorizontal size={15}/>Change my preferences</button>
       </div>
     </div>}
     <div role="log" aria-label="Chat with Genie" hidden={!inChat}>
-      {turns.map((turn, i) => <div className="turn" key={i}>
+      {turns.map((turn, i) => <div className="turn" key={i} ref={i === turns.length - 1 ? latestTurn : null}>
         <p className="request">{turn.prompt}</p>
         {turn.tools.length > 0 && <div className="trace" aria-label="Tool activity">
           <Sparkles size={14}/> {turn.tools.map(t => t.replaceAll("_", " ")).join(" → ")}
         </div>}
         {turn.reply && <p className="reply">{turn.reply}</p>}
+        {i === turns.length - 1 && turn.choices && <div className="suggestions edit-choices">
+          {turn.choices.map(choice => <button key={choice} disabled={busy}
+            onClick={() => send(choice)}>{choice}</button>)}
+        </div>}
         {!!turn.dishes?.length && <div className="results">
           {turn.dishes.filter(dish => !dish.allergens.some(tag => profile.allergens.includes(tag)))
             .map(dish => <DishOption key={dish.dish_id} choices={[dish]} busy={busy} cart={cart} add={addDish}/>)}

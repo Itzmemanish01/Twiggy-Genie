@@ -71,7 +71,7 @@ function App() {
         onBack={editing ? () => setEditing(false) : undefined} />}
       {token && <div hidden={editing}>
         <Conversation key={revision} token={token} profile={profile} initialCart={initialCart}
-          onAllergens={allergens => setProfile(previous => ({ ...previous, allergens }))}
+          onProfile={setProfile}
           onEdit={() => {
             setEditing(true);
             window.scrollTo(0, 0);
@@ -81,6 +81,7 @@ function App() {
     {help && <Modal title="How it works" close={() => setHelp(false)}>
       <div className="instructions">
         <p>Choose your city, budget, diet and any allergens you want Genie to exclude.</p>
+        <p>Say “Change my diet to Jain” or “Set my budget to ₹800” to save new defaults. “Something under ₹300” filters a search and leaves your saved budget unchanged.</p>
         <p>Browse matching restaurants or ask Genie for a meal. Both views share a cart, with one restaurant per order.</p>
         <p>Open My Orders for live delivery updates and receipts. You can cancel before dispatch.</p>
         <p>Demo deliveries take four minutes. Menu times show the full preparation and travel estimate.</p>

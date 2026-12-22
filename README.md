@@ -34,9 +34,22 @@ Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini
 
 Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
 
+## Change preferences in chat
+
+Restaurants and Chat with Genie use the same profile. Pick **Change my preferences** in chat or type a request.
+
+| Message | Result |
+| --- | --- |
+| “Change my diet” then “Jain” | Genie asks one question and saves the answer. |
+| “Change my city to Delhi and my budget to 600” | Updates both defaults and refreshes the menu. |
+| “Something under ₹300” | Filters this search without changing the saved budget. |
+| “I’m allergic to peanuts” | Adds an exclusion. Review removals in **Edit preferences**. |
+
+Explicit edits go through the authenticated `update_preferences` MCP tool. The server locks the cart, saves the changes, resets old search filters and invalidates checkout previews together. It removes incompatible items and clears the cart if the remaining total exceeds the new budget. The chat reports removals and retains the conversation. Saving the full preferences form starts a fresh cart and chat. Both paths keep past orders.
+
 ## My Orders
 
-Choose a profile and place an order from Restaurants or Chat with Genie. Open **My Orders** to see active deliveries, itemised receipts and past orders. The demo saves its bearer token in the current tab's session storage. Reloading that tab restores your profile, cart and order history. Saving changes to preferences clears the cart, invalidates old previews and retains past orders. A fresh evaluation token always represents a separate user.
+Choose a profile and place an order from Restaurants or Chat with Genie. Open **My Orders** to see active deliveries, itemised receipts and past orders. The demo saves its bearer token in the current tab's session storage. Reloading that tab restores your profile, cart and order history. A fresh evaluation token always represents a separate user.
 
 The simulator advances one stage per minute. The countdown uses the server clock and the four-minute simulation. Menu estimates still use preparation time and distance.
 

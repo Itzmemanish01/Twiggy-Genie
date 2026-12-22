@@ -34,6 +34,8 @@ export type Order = {
 };
 type History = { server_time: string; orders: Order[] };
 export type Update = {
+  profile?: Preferences;
+  choices?: string[];
   allergens?: string[];
   tool?: string;
   reply?: string;
