@@ -57,4 +57,7 @@ async def check_mcp(base_url, client):
             ref = {"order_id": placed["order_id"]}
             assert (await call("cancel_order", ref)).structuredContent["status"] == "CANCELLED"
             assert (await call("track_order", ref)).structuredContent["status"] == "CANCELLED"
+            history = (await call("list_orders", {})).structuredContent["orders"]
+            assert len(history) == 1 and history[0]["order_id"] == placed["order_id"]
+            assert history[0]["status"] == "CANCELLED" and not history[0]["can_cancel"]
             return placed["order_id"]

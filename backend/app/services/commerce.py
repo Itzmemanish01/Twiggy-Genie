@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 from typing import Annotated, Literal
 from uuid import UUID
@@ -50,10 +50,22 @@ class Basket(BaseModel):
     confirmation_id: UUID | None = None
 
 
+STAGES = ("PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED")
+STEP = timedelta(minutes=1)
+
+
 class Order(BaseModel):
     order_id: UUID
     status: str
+    placed_at: datetime
+    delivery_at: datetime
+    can_cancel: bool
     cart: Basket
+
+
+class OrderHistory(BaseModel):
+    server_time: datetime
+    orders: list[Order]
 
 
 def compatible(row, user):
@@ -153,8 +165,9 @@ def lock_cart(db):
     uid = user["id"]
     db.execute("INSERT INTO carts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (uid,))
     version = db.execute("SELECT version FROM carts WHERE user_id=%s FOR UPDATE", (uid,)).fetchone()["version"]
-    # A simultaneous allergy update may have committed since authentication.
-    user["allergens"] = db.execute("SELECT allergens FROM users WHERE id=%s", (uid,)).fetchone()["allergens"]
+    # A profile edit may have committed since this request was authenticated.
+    user.update(db.execute("SELECT address,city,lat,lng,diet,allergens,budget FROM users WHERE id=%s",
+                           (uid,)).fetchone())
     return version
 
 
@@ -264,30 +277,47 @@ def place_order(confirmation_id: UUID, confirm_high_value: bool = False) -> Orde
         if not used.rowcount or not cart.items:
             raise ValueError("Preview missing, changed, used or expired")
         order = db.execute("""
-            INSERT INTO orders(user_id,confirmation_id,snapshot) VALUES (%s,%s,%s) RETURNING id
+            INSERT INTO orders(user_id,confirmation_id,snapshot) VALUES (%s,%s,%s) RETURNING *
         """, (uid, confirmation_id, snapshot)).fetchone()
         db.execute("DELETE FROM cart_items WHERE user_id=%s", (uid,))
         db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (uid,))
-        return Order(order_id=order["id"], status="PLACED", cart=cart)
+        return describe_order(order, datetime.now(timezone.utc))
+
+
+def describe_order(row, now):
+    placed = row["placed_at"]
+    index = min(len(STAGES) - 1, max(0, (now - placed) // STEP))
+    status = "CANCELLED" if row["cancelled"] else STAGES[index]
+    return Order(order_id=row["id"], status=status, cart=row["snapshot"],
+                 placed_at=placed, delivery_at=placed + STEP * (len(STAGES) - 1),
+                 can_cancel=status in STAGES[:3])
+
+
+def list_orders() -> OrderHistory:
+    """Show your active and past orders with receipts, newest first."""
+    with database() as db:
+        rows = db.execute("""
+            SELECT id, placed_at, cancelled, snapshot FROM orders
+            WHERE user_id=%s ORDER BY placed_at DESC, id DESC
+        """, (current_user.get()["id"],)).fetchall()
+    now = datetime.now(timezone.utc)
+    return OrderHistory(server_time=now, orders=[describe_order(row, now) for row in rows])
 
 
 def order_state(order_id, cancel=False):
-    stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
     with database() as db:
         row = db.execute("SELECT * FROM orders WHERE id=%s AND user_id=%s FOR UPDATE",
                          (order_id, current_user.get()["id"])).fetchone()
         if not row:
             raise ValueError("Order unavailable")
-        elapsed = (datetime.now(timezone.utc) - row["placed_at"]).total_seconds()
-        status = stages[min(4, max(0, int(elapsed // 60)))]
-        if row["cancelled"]:
-            status = "CANCELLED"
-        elif cancel:
-            if status in stages[3:]:
+        order = describe_order(row, datetime.now(timezone.utc))
+        if cancel and not row["cancelled"]:
+            if not order.can_cancel:
                 raise ValueError("Too late to cancel")
             db.execute("UPDATE orders SET cancelled=true WHERE id=%s", (order_id,))
-            status = "CANCELLED"
-        return Order(order_id=order_id, status=status, cart=row["snapshot"])
+            row["cancelled"] = True
+            return describe_order(row, datetime.now(timezone.utc))
+        return order
 
 
 def track_order(order_id: UUID) -> Order:

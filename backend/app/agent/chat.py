@@ -222,15 +222,20 @@ async def respond(message, session, token):
                 yield event(reply="That preview is no longer valid. Request a new preview.")
             return
         order = result.structuredContent["order_id"]
-        yield event(reply="Order placed. You can track or cancel it here.", order=order,
+        yield event(reply="Order placed. Follow its progress in My Orders.", order=order,
                     cart={"items": [], "total": 0})
         return
     if text in {"track", "cancel"} and message.order:
         tool = text + "_order"
         yield event(tool=tool)
         result = await session.call_tool(tool, {"order_id": message.order})
-        yield event(reply="Order unavailable for this action." if result.isError else
-                    result.structuredContent["status"].replace("_", " ").title())
+        if result.isError:
+            reason = result.content[0].text
+            yield event(reply="This order is already out for delivery or delivered." if "Too late" in reason
+                        else "Order unavailable for this action.")
+        else:
+            status = result.structuredContent["status"]
+            yield event(reply=status.replace("_", " ").title(), order_status=status)
         return
 
     declared, meal = extract_exclusions(text)

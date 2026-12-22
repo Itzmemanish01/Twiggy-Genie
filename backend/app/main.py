@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.accounts import authenticate, current_user, router
 from app.services import commerce
 from app.agent.chat import router as chat_router
+from app.api.routes.orders import router as orders_router
 from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.fastmcp import FastMCP
 
@@ -24,12 +25,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Twiggy", lifespan=lifespan)
 app.include_router(router)
 app.include_router(chat_router)
+app.include_router(orders_router)
 
 for handler in (
     commerce.search_restaurants, commerce.list_dish_names, commerce.get_menu,
     commerce.add_allergens, commerce.add_to_cart,
     commerce.edit_cart, commerce.view_cart, commerce.preview_order,
-    commerce.place_order, commerce.track_order, commerce.cancel_order,
+    commerce.place_order, commerce.list_orders, commerce.track_order, commerce.cancel_order,
 ):
     mcp.tool()(handler)
     app.add_api_route(f"/api/{handler.__name__}", handler, methods=["POST"])
