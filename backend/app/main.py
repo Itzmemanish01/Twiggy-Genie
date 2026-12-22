@@ -11,9 +11,21 @@ from app.agent.chat import router as chat_router
 from app.api.routes.orders import router as orders_router
 from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 load_dotenv()
-mcp = FastMCP("Twiggy", stateless_http=True, streamable_http_path="/mcp")
+frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").rstrip("/")
+public_host = os.getenv("MCP_PUBLIC_HOST") or os.getenv("RAILWAY_PUBLIC_DOMAIN")
+security = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+    allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*", frontend_origin],
+)
+if public_host:
+    security.allowed_hosts.extend([public_host, f"{public_host}:443"])
+    security.allowed_origins.append(f"https://{public_host}")
+mcp = FastMCP("Twiggy", stateless_http=True, streamable_http_path="/mcp",
+              transport_security=security)
 
 
 @asynccontextmanager
@@ -62,9 +74,10 @@ async def identify(request: Request, call_next):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_origins=[frontend_origin],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"],
+    expose_headers=["Mcp-Session-Id"],
 )
 
 

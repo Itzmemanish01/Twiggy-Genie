@@ -1,0 +1,10 @@
+**
+!backend/
+!backend/app/
+!backend/app/*.py
+!backend/app/**/
+!backend/app/**/*.py
+!backend/app/db/migrations/*.sql
+!backend/scripts/
+!backend/scripts/migrate.py
+!backend/requirements.txt

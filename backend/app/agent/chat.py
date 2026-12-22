@@ -360,7 +360,8 @@ async def respond(message, session, token):
 @router.post("/api/chat")
 async def chat(message: Message, request: Request):
     headers = {"Authorization": request.headers["Authorization"]}
-    url = os.getenv("MCP_URL", "http://127.0.0.1:8000/mcp")
+    # Railway assigns the HTTP port at runtime. Keep internal tool calls on loopback.
+    url = os.getenv("MCP_URL") or f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp"
 
     async def stream():
         try:
