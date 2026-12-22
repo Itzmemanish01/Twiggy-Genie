@@ -2,13 +2,13 @@ from contextvars import ContextVar
 from hashlib import sha256, scrypt
 import os
 import secrets
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg import connect
 from psycopg.rows import dict_row
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, StringConstraints
 
 router = APIRouter()
 current_user = ContextVar("current_user")
@@ -21,6 +21,7 @@ def database():
 
 class Profile(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+    display_name: str | None = Field(None, min_length=1, max_length=60)
     city: str = Field(min_length=1, max_length=80)
     address: str = Field(default="", max_length=300)
     lat: float | None = Field(None, ge=-90, le=90)
@@ -32,7 +33,7 @@ class Profile(BaseModel):
 
 class Credentials(BaseModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
-    password: str = Field(min_length=8, max_length=256)
+    password: Annotated[str, StringConstraints(strip_whitespace=False, min_length=8, max_length=256)]
 
 
 class Signup(Credentials, Profile):
@@ -53,7 +54,7 @@ def session(db, user_id):
 def authenticate(token):
     with database() as db:
         return db.execute("""
-            SELECT u.id, address, city, lat, lng, diet, allergens, budget
+            SELECT u.id, email, display_name, address, city, lat, lng, diet, allergens, budget
             FROM users u JOIN sessions s ON s.user_id=u.id
             WHERE digest=%s AND expires_at>now()
         """, (sha256(token.encode()).hexdigest(),)).fetchone()
@@ -77,9 +78,9 @@ def profile_values(db, profile):
 def create(profile, email=None, encoded=None):
     with database() as db:
         user = db.execute("""
-            INSERT INTO users (email,password_hash,address,city,lat,lng,diet,allergens,budget)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
-        """, (email, encoded, *profile_values(db, profile))).fetchone()
+            INSERT INTO users (email,password_hash,display_name,address,city,lat,lng,diet,allergens,budget)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (email, encoded, profile.display_name, *profile_values(db, profile))).fetchone()
         return session(db, user["id"])
 
 
@@ -110,8 +111,18 @@ def login(data: Credentials):
 
 
 @router.get("/api/profile")
-def profile():
+def profile(response: Response):
+    response.headers["Cache-Control"] = "no-store"
     return current_user.get()
+
+
+@router.post("/api/logout", status_code=204)
+def logout(request: Request):
+    token = request.headers["authorization"].partition(" ")[2]
+    with database() as db:
+        db.execute("DELETE FROM sessions WHERE digest=%s AND user_id=%s",
+                   (sha256(token.encode()).hexdigest(), current_user.get()["id"]))
+    return Response(status_code=204)
 
 
 def save_profile(db, data: Profile):
@@ -124,9 +135,10 @@ def save_profile(db, data: Profile):
     """, (uid,))
     db.execute("UPDATE sessions SET last_search=NULL WHERE user_id=%s", (uid,))
     return db.execute("""
-        UPDATE users SET address=%s,city=%s,lat=%s,lng=%s,diet=%s,allergens=%s,budget=%s
+        UPDATE users SET display_name=COALESCE(%s,display_name),
+            address=%s,city=%s,lat=%s,lng=%s,diet=%s,allergens=%s,budget=%s
         WHERE id=%s RETURNING city,diet,allergens,budget
-    """, (*values, uid)).fetchone()
+    """, (data.display_name, *values, uid)).fetchone()
 
 
 @router.post("/api/profile")
