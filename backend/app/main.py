@@ -29,7 +29,7 @@ app.include_router(orders_router)
 
 for handler in (
     commerce.search_restaurants, commerce.list_dish_names, commerce.get_menu,
-    commerce.add_allergens, commerce.add_to_cart,
+    commerce.add_allergens, commerce.update_preferences, commerce.add_to_cart,
     commerce.edit_cart, commerce.view_cart, commerce.preview_order,
     commerce.place_order, commerce.list_orders, commerce.track_order, commerce.cancel_order,
 ):

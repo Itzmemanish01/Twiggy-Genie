@@ -6,7 +6,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from app.core.accounts import current_user, database
+from app.core.accounts import Diet, Profile, current_user, database, save_profile
 
 Quantity = Annotated[int, Field(ge=1, le=100)]
 Allergen = Literal["peanut", "tree_nut", "egg", "dairy", "gluten", "soy", "shellfish"]
@@ -14,6 +14,18 @@ Allergen = Literal["peanut", "tree_nut", "egg", "dairy", "gluten", "soy", "shell
 
 class Exclusions(BaseModel):
     allergens: list[str]
+    removed: list[str]
+
+
+class Preferences(BaseModel):
+    city: str
+    diet: Diet
+    budget: int
+    allergens: list[str]
+
+
+class PreferenceChange(BaseModel):
+    profile: Preferences
     removed: list[str]
 
 
@@ -188,6 +200,45 @@ def add_allergens(allergens: Annotated[list[Allergen], Field(min_length=1)]) -> 
         """, (uid, combined)).fetchall()
         db.execute("UPDATE carts SET version=version+1 WHERE user_id=%s", (uid,))
         return Exclusions(allergens=combined, removed=[row["name"] for row in removed])
+
+
+def update_preferences(city: str | None = None, diet: Diet | None = None,
+                       budget: Annotated[int, Field(gt=0, le=10000000)] | None = None,
+                       exclude: list[Allergen] | None = None) -> PreferenceChange:
+    """Save an explicit change to your defaults. Never use for a one-off meal request.
+    Exclusions are additive. Recheck the cart and require a new preview after edits.
+    """
+    if city is None and diet is None and budget is None and not exclude:
+        raise ValueError("Specify a preference to change")
+    user = current_user.get()
+    uid = user["id"]
+    with database() as db:
+        lock_cart(db)
+        values = {**user, "allergens": sorted(set(user["allergens"]).union(exclude or []))}
+        if city is not None and city.strip().casefold() != user["city"].casefold():
+            # An old city's address and coordinates must not follow a city change.
+            values.update(city=city, address="", lat=None, lng=None)
+        if diet is not None:
+            values["diet"] = diet
+        if budget is not None:
+            values["budget"] = budget
+        saved = save_profile(db, Profile.model_validate(values))
+        lines = db.execute("""
+            SELECT c.dish_id, c.quantity, d.name, d.veg_type, d.jain_friendly,
+                   d.allergens, d.price_paise, r.city, r.is_open
+            FROM cart_items c JOIN dishes d ON d.id=c.dish_id
+            JOIN restaurants r ON r.id=d.restaurant_id WHERE c.user_id=%s
+        """, (uid,)).fetchall()
+        keep = [line for line in lines if line["city"] == saved["city"]
+                and line["is_open"] and compatible(line, saved)]
+        # Do not choose on the user's behalf which items to keep over budget.
+        if sum(line["price_paise"] * line["quantity"] for line in keep) > saved["budget"] * 100:
+            keep = []
+        removed = [line for line in lines if line not in keep]
+        if removed:
+            db.execute("DELETE FROM cart_items WHERE user_id=%s AND dish_id=ANY(%s)",
+                       (uid, [line["dish_id"] for line in removed]))
+        return PreferenceChange(profile=saved, removed=[line["name"] for line in removed])
 
 
 def basket(db):

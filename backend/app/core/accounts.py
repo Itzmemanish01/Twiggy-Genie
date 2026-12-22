@@ -65,7 +65,7 @@ def profile_values(db, profile):
         WHERE lower(city)=lower(%s) GROUP BY city
     """, (profile.city,)).fetchone()
     if not city or (profile.lat is None) != (profile.lng is None):
-        raise HTTPException(422, "Choose a supported city and supply both coordinates or neither")
+        raise ValueError("Choose a supported city and supply both coordinates or neither")
     aliases = {"peanuts": "peanut", "tree_nuts": "tree_nut", "eggs": "egg", "milk": "dairy"}
     allergens = [x.lower().replace(" ", "_").replace("-", "_") for x in profile.allergens]
     return (profile.address or city["city"], city["city"],
@@ -114,20 +114,25 @@ def profile():
     return current_user.get()
 
 
+def save_profile(db, data: Profile):
+    """Invalidate previews and search filters in the same transaction as the edit."""
+    uid = current_user.get()["id"]
+    values = profile_values(db, data)
+    db.execute("""
+        INSERT INTO carts(user_id) VALUES (%s)
+        ON CONFLICT (user_id) DO UPDATE SET version=carts.version+1
+    """, (uid,))
+    db.execute("UPDATE sessions SET last_search=NULL WHERE user_id=%s", (uid,))
+    return db.execute("""
+        UPDATE users SET address=%s,city=%s,lat=%s,lng=%s,diet=%s,allergens=%s,budget=%s
+        WHERE id=%s RETURNING city,diet,allergens,budget
+    """, (*values, uid)).fetchone()
+
+
 @router.post("/api/profile")
 def update_profile(data: Profile):
     """Start a new cart with the updated preferences, retaining the user's orders."""
-    uid = current_user.get()["id"]
     with database() as db:
-        values = profile_values(db, data)
-        # Serialize with checkout and invalidate all previews for the previous profile.
-        db.execute("""
-            INSERT INTO carts(user_id) VALUES (%s)
-            ON CONFLICT (user_id) DO UPDATE SET version=carts.version+1
-        """, (uid,))
-        db.execute("DELETE FROM cart_items WHERE user_id=%s", (uid,))
-        db.execute("UPDATE sessions SET last_search=NULL WHERE user_id=%s", (uid,))
-        return db.execute("""
-            UPDATE users SET address=%s,city=%s,lat=%s,lng=%s,diet=%s,allergens=%s,budget=%s
-            WHERE id=%s RETURNING city,diet,allergens,budget
-        """, (*values, uid)).fetchone()
+        saved = save_profile(db, data)
+        db.execute("DELETE FROM cart_items WHERE user_id=%s", (current_user.get()["id"],))
+        return saved

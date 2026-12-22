@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.preferences import MORE_OPTIONS, extract_exclusions, previous_search, remember_search
+from app.agent.profile_edits import DIETS, QUESTIONS, profile_edit
+from app.core.accounts import current_user
 
 router = APIRouter()
 MEAL_WORDS = {"food", "meal", "meals", "breakfast", "lunch", "dinner", "brunch", "dish", "dishes",
@@ -45,15 +47,20 @@ async def gemini_search(text, session, previous, pending, names):
     declaration = types.FunctionDeclaration(
         name=search.name, description=search.description, parameters_json_schema=search.inputSchema
     )
+    # The catalogue enforces exclusions locally. The model only needs meal defaults.
+    profile = {key: current_user.get()[key] for key in ("diet", "budget", "city")}
     async with genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": 15000}).aio as client:
         response = await client.models.generate_content(
             model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-            contents=json.dumps({"previous_search": previous, "clarification": pending,
+            contents=json.dumps({"profile": profile, "previous_search": previous, "clarification": pending,
                                  "available_dish_names": names, "request": text}),
             config=types.GenerateContentConfig(
                 system_instruction=(
-                    "You are Twiggy Genie. Call search_restaurants for meal requests including "
-                    "requests with just a price or time constraint. For follow-ups reuse previous "
+                    "You are Twiggy Genie. Call search_restaurants for meal requests, even "
+                    "with no additional filters. The server already enforces the user's "
+                    "profile. Never put the city or diet label into query or claim to edit defaults. "
+                    "If a request conflicts with a default, ask which preference they want to change. "
+                    "Use search for requests with just a price or time constraint. For follow-ups reuse previous "
                     "filters unless changed. If clarification is present interpret the request as "
                     "the answer to your question. For a fresh general request drop prior dish or cuisine. "
                     "Use a short literal dish or restaurant substring for "
@@ -127,8 +134,7 @@ def local_search(text):
     return params or None
 
 
-async def search_menu(text, meal, declared, session, token, acknowledgement):
-    previous = await run_in_threadpool(previous_search, token) or {}
+async def search_menu(text, meal, declared, session, token, acknowledgement, previous):
     pending = previous.pop("_pending", None)
     level = requested_spice(text, pending)
     limits = local_search(meal) or {}
@@ -176,6 +182,11 @@ async def search_menu(text, meal, declared, session, token, acknowledgement):
         params.update(min_spice=level, max_spice=level)
     if (MORE_OPTIONS.search(text) or level is not None) and "max_price" in previous:
         params.setdefault("max_price", previous["max_price"])
+    async for update in show_results(params, text, session, token, acknowledgement):
+        yield update
+
+
+async def show_results(params, text, session, token, acknowledgement):
     yield event(tool="search_restaurants")
     result = await session.call_tool("search_restaurants", params)
     if not result.isError and not result.structuredContent["dishes"] and (params.get("query") or params.get("cuisine")):
@@ -202,6 +213,39 @@ async def search_menu(text, meal, declared, session, token, acknowledgement):
     await run_in_threadpool(remember_search, token, params)
     yield event(reply=acknowledgement + question, dishes=dishes)
     return
+
+
+async def edit_preferences(edit, previous, session, token):
+    if edit.ask:
+        question, choices = QUESTIONS[edit.ask]
+        await run_in_threadpool(remember_search, token, {**previous, "_editing": edit.ask})
+        yield event(reply=edit.reply + question, choices=choices + ["Never mind"])
+        return
+    if edit.reply:
+        yield event(reply=edit.reply)
+        return
+    yield event(tool="update_preferences")
+    result = await session.call_tool("update_preferences", edit.changes)
+    if result.isError:
+        yield event(reply="I couldn’t save that change. Check your preferences and try again.")
+        return
+    data = result.structuredContent
+    saved = data["profile"]
+    message = f"Saved {DIETS[saved['diet']]} in {saved['city']} with a ₹{saved['budget']:,} budget. "
+    if saved["allergens"]:
+        message += "Excluding " + ", ".join(a.replace("_", " ") for a in saved["allergens"]) + ". "
+    if data["removed"]:
+        message += "Removed items that no longer fit your preferences: " + ", ".join(data["removed"]) + ". "
+    yield event(profile=saved, reply=message)
+    yield event(tool="view_cart")
+    cart = await session.call_tool("view_cart", {})
+    if cart.isError:
+        yield event(reply=message + "Please reload to check your cart.")
+        return
+    yield event(cart=cart.structuredContent)
+    # Start with the saved defaults, dropping old city, dish and price filters.
+    async for update in show_results({}, "", session, token, message):
+        yield update
 
 
 async def respond(message, session, token):
@@ -238,7 +282,24 @@ async def respond(message, session, token):
             yield event(reply=status.replace("_", " ").title(), order_status=status)
         return
 
+    previous = await run_in_threadpool(previous_search, token) or {}
+    editing = previous.pop("_editing", None)
+    if editing:
+        # Never treat a future price or spice answer as a reply to a stale edit.
+        await run_in_threadpool(remember_search, token, previous)
     declared, meal = extract_exclusions(text)
+    edit_text = text
+    if declared:
+        # A simultaneous "no peanuts" must survive a city, diet or budget edit.
+        edit_text = re.sub(r"\b(?:i am|i'm|i’m|im)\s*$", "", meal)
+        edit_text = re.sub(r"\band\s*$", "", edit_text).strip(" ,.!;")
+    edit = profile_edit(edit_text, editing, current_user.get()["budget"])
+    if edit and (edit.changes or not declared):
+        if declared:
+            edit.changes["exclude"] = sorted(set(declared).union(edit.changes.get("exclude", [])))
+        async for update in edit_preferences(edit, previous, session, token):
+            yield update
+        return
     if declared == []:
         yield event(reply="I couldn’t identify that allergy. I can filter peanuts, tree nuts, dairy, eggs, "
                     "gluten, soy and shellfish. Try “avoid peanuts” or select a filter in preferences.")
@@ -277,7 +338,7 @@ async def respond(message, session, token):
     elif text == "preview":
         tool, args = "preview_order", {}
     else:
-        async for update in search_menu(text, meal, declared, session, token, acknowledgement):
+        async for update in search_menu(text, meal, declared, session, token, acknowledgement, previous):
             yield update
         return
 
