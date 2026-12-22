@@ -59,7 +59,17 @@ npm.cmd --prefix frontend run dev
 
 Open http://localhost:5173. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. To check the frontend build run `npm.cmd --prefix frontend run build`.
 
-Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini uses the current request and previous search filters to call the search tool or ask a clarifying question. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. Allergy declarations, cart actions and approval use explicit rules. MCP_URL defaults to http://127.0.0.1:8000/mcp.
+Without GEMINI_API_KEY the demo uses keyword searches and explicit cart commands. With a key, Gemini can search, ask for clarification or propose an edit based on the current cart and recent options. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. MCP_URL defaults to http://127.0.0.1:8000/mcp.
+
+## Conversational ordering
+
+Try “something under 500”, “add the second one”, “make it two”, “show my cart” and “checkout”. The review screen requires explicit approval. “Remove the dosa” can refer to a dish in the cart. If several match, choose a numbered option or say “never mind”.
+
+The backend stores the last displayed options, most recently edited dish and pending clarification with the session. “Cheapest” refers to the displayed options. “Find something similar but cheaper” compares prices within the same cuisine. “Swap the paneer for something less spicy” checks the restaurant’s menu and offers strictly milder replacements that fit the budget. Choosing a replacement keeps the original quantity. A failed replacement rolls back in the database.
+
+The model only proposes an action. The server resolves it against actual dishes and asks the user to select a proposed edit. Explicit commands can edit the cart directly. The agent performs commerce operations through authenticated MCP calls. The model cannot issue a purchase. A change invalidates the previous preview. For multiple edits in one message, Genie asks which to handle first.
+
+For focused checks, start the local API and run `backend/.venv/Scripts/python.exe -m pytest backend/tests/unit/test_actions.py backend/tests/integration/test_conversation.py`.
 
 Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
 

@@ -7,20 +7,22 @@ type Props = {
   cart: Cart;
   busy: boolean;
   add: (dish: Dish) => void;
+  position?: number;
 };
 
 function variantLabel(name: string) {
   return name.match(/\((Regular|Large|Special|Combo)\)$/)?.[1] ?? "Original";
 }
 
-export function DishOption({ choices, cart, busy, add }: Props) {
+export function DishOption({ choices, cart, busy, add, position }: Props) {
   const [selection, setSelection] = useState("");
   const dish = choices.find(item => item.dish_id === selection) ?? choices[0];
   const otherRestaurant = cart.items.length > 0 && cart.items[0].restaurant_id !== dish.restaurant_id;
   const count = cart.items.find(item => item.dish_id === dish.dish_id)?.quantity || 0;
   const label = dish.veg_type === "veg" ? "Vegetarian" : dish.veg_type === "egg" ? "Egg" : "Non-veg";
   return <article className="dish">
-    <small><Clock3 size={14}/>{dish.eta_minutes} min <Flame size={14}/>Spice {dish.spice_level}/5</small>
+    <small>{position && <b className="option-number" aria-label={"Option " + position}>{position}</b>}
+      <Clock3 size={14}/>{dish.eta_minutes} min <Flame size={14}/>Spice {dish.spice_level}/5</small>
     <h3>{dish.name}</h3>
     <p>{dish.restaurant}</p>
     <span className={"diet-tag " + dish.veg_type}>{label}{dish.jain_friendly && " · Jain-friendly"}</span>

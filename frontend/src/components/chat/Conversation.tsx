@@ -191,7 +191,8 @@ export function Conversation({ profile, token, initialCart, onEdit, onProfile }:
         </div>}
         {!!turn.dishes?.length && <div className="results">
           {turn.dishes.filter(dish => !dish.allergens.some(tag => profile.allergens.includes(tag)))
-            .map(dish => <DishOption key={dish.dish_id} choices={[dish]} busy={busy} cart={cart} add={addDish}/>)}
+            .map((dish, index) => <DishOption key={dish.dish_id} position={index + 1}
+              choices={[dish]} busy={busy} cart={cart} add={addDish}/>)}
         </div>}
       </div>)}
       {busy && <LoaderCircle className="spin" size={20} aria-label="Waiting for Genie"/>}
@@ -212,7 +213,9 @@ export function Conversation({ profile, token, initialCart, onEdit, onProfile }:
       }}>
         <Sparkles size={20}/>
         <input aria-label="Message Genie" value={draft} onChange={e => setDraft(e.target.value)}
-          placeholder="Ask Genie for a meal…" maxLength={500}/>
+          placeholder={turns.at(-1)?.choices ? "Pick one or reply…"
+            : turns.at(-1)?.dishes?.length ? "Try “add the second one”…"
+            : count ? "Try “checkout”…" : "Ask Genie for a meal…"} maxLength={500}/>
         <button aria-label="Send" disabled={busy || !draft.trim()}><ArrowUp size={22}/></button>
       </form>}
     </div>}

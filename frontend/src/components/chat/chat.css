@@ -11,7 +11,18 @@
 .welcome { padding: clamp(30px, 10vh, 125px) 0 36px; }
 .welcome .mascot { height: clamp(90px, 16vh, 150px); max-width: 100%; object-fit: contain; }
 .suggestions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.edit-choices { margin: 15px auto 0; max-width: 480px; }
+.edit-choices { margin: 15px auto 0; padding-bottom: 16px; max-width: 480px; }
+.edit-choices button { white-space: normal; height: auto; min-height: 40px; }
+.option-number {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--peach);
+  color: var(--dark);
+  margin-right: 3px;
+}
 .edit-choices button:not(:last-child) { background: var(--peach); border-color: #f4c7ab; color: var(--dark); }
 .suggestions button:hover:enabled { border-color: var(--brand); background: #ffe6d6; }
 .turn { padding: 24px 0 6px; animation: appear .2s ease-out; }
