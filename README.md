@@ -2,6 +2,33 @@
 
 Twiggy Genie is a food-ordering assistant for the AccioJob hackathon. It uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses, tool activity and order status updates stream to the frontend over SSE.
 
+## Live demo
+
+[Open Twiggy Genie](https://twiggy-genie-khaki.vercel.app) · [API health](https://twiggy-api-production.up.railway.app/health)
+
+Orders and deliveries are simulated. Use a demo profile. Choose **Find restaurants** or **Chat with Genie**, add a dish, review the cart, then explicitly confirm the order. Check **My Orders** for updates.
+
+### Connect an MCP client
+
+Use Streamable HTTP at `https://twiggy-api-production.up.railway.app/mcp`. Generate a fresh test profile in PowerShell with
+
+```powershell
+$base = "https://twiggy-api-production.up.railway.app"
+$session = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body '{"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":500}'
+```
+
+Use the value of `$session.token` as the client's bearer token. The HTTP header is `Authorization: Bearer <token>`. Each call to the test endpoint creates a separate user. Keep the token private and reuse it throughout an ordering task.
+
+### Deployment
+
+The Vite frontend runs on Vercel with `frontend/` as its root. Its production build needs `VITE_API_URL=https://twiggy-api-production.up.railway.app`. Only public values belong in Vite variables.
+
+The FastAPI service runs from the root Dockerfile on Railway. It listens on the assigned `PORT`. Genie calls its own MCP endpoint over loopback on that same port. Set `FRONTEND_ORIGIN` to the exact HTTPS frontend origin, `MCP_PUBLIC_HOST` to the backend hostname without the scheme, and keep `DATABASE_URL` and `GEMINI_API_KEY` in the service's private variables. The app and Neon PostgreSQL database run in Singapore.
+
+Before the first deploy to a new database, run the migration and catalogue scripts below with the target database URL set in the shell. Run migrations again for schema changes. The raw dataset, evaluation cases and local environment files stay outside the deployment image. The current deployment uses the providers' CLIs. A GitHub push alone does not publish a new version.
+
+For subsequent releases from the linked project root, use `railway up --service twiggy-api --environment production` and `vercel deploy --cwd frontend --prod`. Verify the public links and the authenticated MCP flow after each rollout.
+
 The local ordering demo uses an evaluation profile, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
 ## Local setup on Windows
@@ -130,7 +157,7 @@ Twiggy/
 └── README.md
 ```
 
-Files directly inside parent folders will be added with their implementation. For example, `backend/app/main.py` will compose the FastAPI service and MCP mount, while `frontend/src/main.tsx` will start React. The `.gitkeep` files retain empty directories in Git.
+`backend/app/main.py` composes the FastAPI service and MCP mount. `frontend/src/main.tsx` starts React. The `.gitkeep` files retain empty directories in Git.
 
 ## Backend responsibilities
 
@@ -165,4 +192,4 @@ Money will be stored as integer paise. A changed cart needs a new preview. Confi
 4. Connect Genie through MCP and build chat, tool traces and the live cart panel.
 5. Run at least 25 supplied intents, record the required metrics, and complete deployment checks and submission documentation.
 
-The hosting choices remain Render or Railway for the backend, Neon or Supabase for PostgreSQL, and Vercel for the frontend. The model provider remains Gemini or Groq. `ARCHITECTURE.md`, environment examples and dependency manifests will accompany the implementation once those choices and configuration are established.
+The live demo uses Railway, Neon, Vercel and Gemini. The project still needs its evaluation report and `ARCHITECTURE.md`.
