@@ -6,7 +6,9 @@ Twiggy Genie is a food-ordering assistant for the AccioJob hackathon. It uses Fa
 
 [Open Twiggy Genie](https://twiggy-genie-khaki.vercel.app) · [API health](https://twiggy-api-production.up.railway.app/health)
 
-Orders and deliveries are simulated. Use a demo profile. Choose **Find restaurants** or **Chat with Genie**, add a dish, review the cart, then explicitly confirm the order. Check **My Orders** for updates.
+Orders and deliveries are simulated. Use demo details. **Sign up** with a name, email and password, then choose a delivery address and food preferences. **Sign in** to return to your cart and orders, or **Continue as guest** to try the app without registering. Browse restaurants or chat with Genie, add a dish, review the cart, then explicitly confirm the order. Check **My Orders** for updates.
+
+Open **Profile** to edit your name, address, budget, diet and excluded allergens. Saving preferences clears the current cart and chat. Signing out revokes the current session. Registered accounts keep their preferences, cart and order history between sign-ins. Guest access ends on sign-out or when the tab closes.
 
 ### Connect an MCP client
 
@@ -29,7 +31,7 @@ Before the first deploy to a new database, run the migration and catalogue scrip
 
 For subsequent releases from the linked project root, use `railway up --service twiggy-api --environment production` and `vercel deploy --cwd frontend --prod`. Verify the public links and the authenticated MCP flow after each rollout.
 
-The local ordering demo uses an evaluation profile, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
+The local ordering demo supports registered accounts and guest profiles, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
 ## Local setup on Windows
 
@@ -57,7 +59,7 @@ npm.cmd --prefix frontend run dev
 
 Open http://localhost:5173. FastAPI serves http://127.0.0.1:8000/health and Streamable HTTP at http://127.0.0.1:8000/mcp. To check the frontend build run `npm.cmd --prefix frontend run build`.
 
-Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini uses the current request and previous search filters to call the search tool or ask a clarifying question. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. Allergy declarations, cart actions and approval use explicit rules. MCP_URL defaults to http://127.0.0.1:8000/mcp. The browser uses a temporary test account for each new demo. Sign-up and login are available through the API.
+Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini uses the current request and previous search filters to call the search tool or ask a clarifying question. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. Allergy declarations, cart actions and approval use explicit rules. MCP_URL defaults to http://127.0.0.1:8000/mcp.
 
 Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
 
@@ -94,7 +96,7 @@ The `list_orders` MCP tool and `POST /api/list_orders` return only the authentic
 
 The supplied v1 data includes 430 dishes with zero spice, nine closed restaurants, eight descriptions with appended instructions and 882 repeated name entries within menus. Tools omit descriptions and identify items by ID. The 40 cases use 13 distinct request texts. “Spice House 7” has no exact match in v1.
 
-The simulator uses is_open as the availability flag. Missing coordinates default to the mean restaurant location in the city. ETA adds three minutes per kilometre to preparation time. A cart uses one restaurant and the profile budget is a hard limit. A five-minute preview captures the complete cart snapshot and version. Orders store the purchased items in that snapshot. Status advances each minute until delivery and cancellation is available until dispatch.
+The simulator uses is_open as the availability flag. Missing coordinates default to the mean restaurant location in the city. ETA adds three minutes per kilometre to preparation time. A cart uses one restaurant and the profile budget is a hard limit. A five-minute preview captures the complete cart snapshot and version. Orders store the purchased items in that snapshot. The simulator accepts orders at 5 seconds, begins preparation at 10 seconds, dispatches at 2 minutes 10 seconds and delivers at 4 minutes after placement. Cancellation is available until dispatch.
 
 ## Load the Twiggy v1 catalogue
 

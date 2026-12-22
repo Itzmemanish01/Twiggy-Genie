@@ -1,6 +1,9 @@
 const api = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
 
 export type Preferences = {
+  display_name?: string | null;
+  address?: string;
+  email?: string | null;
   city: string;
   budget: number;
   diet: "veg" | "eggetarian" | "jain" | "nonveg";
@@ -60,17 +63,41 @@ export async function browseDishes(token: string, signal: AbortSignal): Promise<
   return (await response.json()).dishes;
 }
 
-export async function startSession(profile: Preferences, token?: string): Promise<string> {
-  const response = await fetch(api + (token ? "/api/profile" : "/api/eval/token"), {
+export type Registration = { email: string; password: string; display_name: string };
+
+export async function startSession(profile: Preferences, token?: string, signup?: Registration): Promise<string> {
+  const response = await fetch(api + (token ? "/api/profile" : signup ? "/api/signup" : "/api/eval/token"), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
-    body: JSON.stringify(profile),
+    body: JSON.stringify({ ...profile, ...signup }),
   });
-  if (!response.ok) throw Error("Could not start session");
+  if (response.status === 409) throw Error("That email is registered. Go back and sign in instead.");
+  if (response.status === 422) throw Error("Please check your address, email and preferences.");
+  if (!response.ok) throw Error("Couldn’t save your preferences. Please try again.");
   return token || (await response.json()).token;
 }
 
-export async function restoreSession(token: string, signal: AbortSignal) {
+export async function signIn(email: string, password: string) {
+  const response = await fetch(api + "/api/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (response.status === 401 || response.status === 422) throw Error("Check your email and password and try again.");
+  if (!response.ok) throw Error("Sign-in is unavailable. Please try again.");
+  const { token } = await response.json();
+  const data = await restoreSession(token);
+  if (!data) throw Error("Session expired. Please sign in again.");
+  return { token, ...data };
+}
+
+export async function signOut(token: string) {
+  const response = await fetch(api + "/api/logout", {
+    method: "POST", headers: { Authorization: "Bearer " + token },
+  });
+  if (!response.ok && response.status !== 401) throw Error("Sign-out failed");
+}
+
+export async function restoreSession(token: string, signal?: AbortSignal) {
   const options = { headers: { Authorization: "Bearer " + token }, signal };
   const profile = await fetch(api + "/api/profile", options);
   if (profile.status === 401) return null;

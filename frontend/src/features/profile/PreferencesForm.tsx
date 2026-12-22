@@ -3,7 +3,7 @@ import {
   ArrowRight, Bean, Check, ChevronDown, Drumstick, Egg, EggFried, Leaf, Sparkles,
   LoaderCircle, MapPin, Milk, Minus, Nut, Plus, Shrimp, Sprout, Wheat,
 } from "lucide-react";
-import { startSession, type Preferences } from "../../lib/genie";
+import { startSession, type Preferences, type Registration } from "../../lib/genie";
 
 const cities = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
 export const diets = {
@@ -23,13 +23,16 @@ const allergens = {
 };
 
 type Props = {
+  signup?: Registration;
   token?: string;
   initial: Preferences;
   onStart: (profile: Preferences, token: string, chatFirst: boolean) => void;
   onBack?: () => void;
 };
 
-export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
+export function PreferencesForm({ initial, token, onStart, onBack, signup }: Props) {
+  const [address, setAddress] = useState(initial.address === initial.city ? "" : initial.address || "");
+  const [name, setName] = useState(initial.display_name || "");
   const [city, setCity] = useState(initial.city);
   const [diet, setDiet] = useState(initial.diet);
   const [budget, setBudget] = useState(String(initial.budget));
@@ -42,12 +45,14 @@ export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
     if (busy) return;
     setError("");
     setBusy(true);
-    const profile = { city, budget: Number(budget), diet, allergens: excluded };
+    const profile = { city, budget: Number(budget), diet, allergens: excluded,
+      address: address.trim(), display_name: signup?.display_name || name.trim() || undefined };
     try {
       const chatFirst = (event.nativeEvent as SubmitEvent).submitter?.id === "start-chat";
-      onStart(profile, await startSession(profile, token), chatFirst);
-    } catch {
-      setError("Couldn’t connect to Genie. Check your connection and try again.");
+      const session = await startSession(profile, token, signup);
+      onStart({ ...profile, email: signup?.email || initial.email }, session, chatFirst);
+    } catch (err) {
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "Couldn’t connect to Genie. Please retry.");
       setBusy(false);
     }
   }
@@ -58,17 +63,21 @@ export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
 
   return <section className="setup enter">
     <img className="mascot" src="/genie.png" alt="" />
-    <h1>{onBack ? <>Update your <em>preferences</em></> : <>Let’s set your <em>table</em></>}</h1>
-    <p className="subtitle">{onBack
+    <h1>{token ? <>Update your <em>preferences</em></> : <>Let’s set your <em>table</em></>}</h1>
+    <p className="subtitle">{token
       ? "Saving clears your cart and chat. Your orders stay in My Orders."
-      : "Find restaurants that match your taste and budget."}</p>
+      : signup ? "Step 2 of 2 · Set up your delivery and food preferences." : "Guest orders are available in this tab until you sign out."}</p>
     <form className="panel preferences" onSubmit={submit}>
       <fieldset disabled={busy}>
+        {initial.email && <label className="profile-input">Name
+          <input autoComplete="name" value={name} onChange={e => setName(e.target.value)}
+            required maxLength={60} pattern=".*\S.*" />
+        </label>}
         <div className="profile-row">
           <label>Delivery city
             <span className="control city">
               <MapPin size={19} />
-              <select value={city} onChange={e => setCity(e.target.value)}>
+              <select value={city} onChange={e => { setCity(e.target.value); setAddress(""); }}>
                 {cities.map(name => <option key={name}>{name}</option>)}
               </select>
               <ChevronDown size={17} />
@@ -93,6 +102,11 @@ export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
             </div>
           </div>
         </div>
+        <label className="profile-input">Delivery address {!(signup || initial.email) && "(optional)"}
+          <input autoComplete="street-address" value={address} onChange={e => setAddress(e.target.value)}
+            required={!!(signup || initial.email)} maxLength={300} pattern=".*\S.*"
+            placeholder="Flat, street and locality"/>
+        </label>
         <fieldset>
           <legend>Diet preference</legend>
           <div className="diet-options">
@@ -121,14 +135,18 @@ export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
           </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
-        <div className="start-actions">
+        {signup ? <button className="primary" type="submit">
+          {busy ? <LoaderCircle className="spin" size={20}/> : <>Create account <ArrowRight size={20}/></>}
+        </button> : <div className="start-actions">
           <button className="primary" type="submit">
             {busy ? <>Connecting <LoaderCircle className="spin" size={20}/></> :
               <>Find restaurants <ArrowRight size={20}/></>}
           </button>
           <button id="start-chat" type="submit"><Sparkles size={18}/>Chat with Genie</button>
-        </div>
-        {onBack && <button className="text-button" type="button" onClick={onBack}>Keep current preferences</button>}
+        </div>}
+        {onBack && <button className="text-button" type="button" onClick={onBack}>
+          {token ? "Keep current preferences" : signup ? "Back to account details" : "Back to sign in"}
+        </button>}
       </fieldset>
     </form>
   </section>;
