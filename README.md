@@ -78,14 +78,14 @@ Explicit edits go through the authenticated `update_preferences` MCP tool. The s
 
 Choose a profile and place an order from Restaurants or Chat with Genie. Open **My Orders** to see active deliveries, itemised receipts and past orders. The demo saves its bearer token in the current tab's session storage. Reloading that tab restores your profile, cart and order history. A fresh evaluation token always represents a separate user.
 
-The simulator advances one stage per minute. The countdown uses the server clock and the four-minute simulation. Menu estimates still use preparation time and distance.
+The countdown and status updates use the same server clock. The demo takes four minutes from checkout. Menu estimates still use preparation time and distance.
 
 | Elapsed time | Status | Can cancel |
 | --- | --- | --- |
-| 0–59 seconds | PLACED | Yes |
-| 1 minute | ACCEPTED | Yes |
-| 2 minutes | PREPARING | Yes |
-| 3 minutes | OUT_FOR_DELIVERY | No |
+| 0–4 seconds | PLACED | Yes |
+| 5–9 seconds | ACCEPTED | Yes |
+| 10 seconds to 2 minutes 9 seconds | PREPARING | Yes |
+| 2 minutes 10 seconds to 3 minutes 59 seconds | OUT_FOR_DELIVERY | No |
 | 4 minutes onwards | DELIVERED | No |
 
 The `list_orders` MCP tool and `POST /api/list_orders` return only the authenticated user's orders, newest first. The browser uses `GET /api/orders/events` with a bearer header to receive an initial snapshot and subsequent status changes. One stream feeds both My Orders and the chat. It closes when no active deliveries remain. The app reconnects after checkout and when you reopen My Orders. Cancellation uses the `cancel_order` MCP tool. The server checks ownership and dispatch time under a database row lock.

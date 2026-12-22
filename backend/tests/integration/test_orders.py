@@ -27,18 +27,20 @@ def test_order_history_and_events_are_per_user():
             assert response.headers["content-type"].startswith("text/event-stream")
             events = (json.loads(line[6:])["orders"] for line in response.iter_lines()
                       if line.startswith("data: "))
-            assert next(events) == [newer, older]
+            assert [o["order_id"] for o in next(events)] == [newer["order_id"], older["order_id"]]
             assert newer["can_cancel"] and newer["delivery_at"] > newer["placed_at"]
             client.post("/api/cancel_order", params={"order_id": older["order_id"]}).raise_for_status()
-            orders = next(events)
-            assert orders[0]["status"] == "PLACED"
+            orders = next(batch for batch in events if batch[1]["status"] == "CANCELLED")
+            assert orders[0]["status"] in {"PLACED", "ACCEPTED", "PREPARING"}
             assert orders[1]["status"] == "CANCELLED" and not orders[1]["can_cancel"]
 
         stale = preview(client)
         client.post("/api/profile", json={**PROFILE, "city": "Delhi"}).raise_for_status()
         assert client.post("/api/view_cart").json()["items"] == []
         assert client.post("/api/place_order", params={"confirmation_id": stale}).status_code == 422
-        assert client.post("/api/list_orders").json()["orders"] == orders
+        saved = client.post("/api/list_orders").json()["orders"]
+        assert [o["order_id"] for o in saved] == [newer["order_id"], older["order_id"]]
+        assert saved[1]["status"] == "CANCELLED"
         assert orders[0]["cart"]["address"] == "Bengaluru"
 
         client.headers["Authorization"] = "Bearer " + second

@@ -62,8 +62,14 @@ class Basket(BaseModel):
     confirmation_id: UUID | None = None
 
 
-STAGES = ("PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED")
-STEP = timedelta(minutes=1)
+# Offsets from checkout are shared by the simulator, cancellation and SSE.
+STAGES = (
+    (timedelta(0), "PLACED"),
+    (timedelta(seconds=5), "ACCEPTED"),
+    (timedelta(seconds=10), "PREPARING"),
+    (timedelta(seconds=130), "OUT_FOR_DELIVERY"),
+    (timedelta(minutes=4), "DELIVERED"),
+)
 
 
 class Order(BaseModel):
@@ -337,11 +343,13 @@ def place_order(confirmation_id: UUID, confirm_high_value: bool = False) -> Orde
 
 def describe_order(row, now):
     placed = row["placed_at"]
-    index = min(len(STAGES) - 1, max(0, (now - placed) // STEP))
-    status = "CANCELLED" if row["cancelled"] else STAGES[index]
+    elapsed = max(timedelta(0), now - placed)
+    status = "CANCELLED" if row["cancelled"] else next(
+        name for offset, name in reversed(STAGES) if elapsed >= offset
+    )
     return Order(order_id=row["id"], status=status, cart=row["snapshot"],
-                 placed_at=placed, delivery_at=placed + STEP * (len(STAGES) - 1),
-                 can_cancel=status in STAGES[:3])
+                 placed_at=placed, delivery_at=placed + STAGES[-1][0],
+                 can_cancel=status in {"PLACED", "ACCEPTED", "PREPARING"})
 
 
 def list_orders() -> OrderHistory:

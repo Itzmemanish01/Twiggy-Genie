@@ -8,10 +8,14 @@ from app.services.commerce import describe_order
 
 @pytest.mark.parametrize("seconds, expected, can_cancel", [
     (0, "PLACED", True),
-    (60, "ACCEPTED", True),
+    (4.999, "PLACED", True),
+    (5, "ACCEPTED", True),
+    (9.999, "ACCEPTED", True),
+    (10, "PREPARING", True),
     (120, "PREPARING", True),
-    (179, "PREPARING", True),
-    (180, "OUT_FOR_DELIVERY", False),
+    (129.999, "PREPARING", True),
+    (130, "OUT_FOR_DELIVERY", False),
+    (239.999, "OUT_FOR_DELIVERY", False),
     (240, "DELIVERED", False),
     (3600, "DELIVERED", False),
 ])

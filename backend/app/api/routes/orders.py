@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.services.commerce import STEP, list_orders
+from app.services.commerce import STAGES, list_orders
 
 router = APIRouter()
 
@@ -28,7 +28,9 @@ async def order_events():
             if not active:
                 return
             # Wake at the next simulated stage or check for cancellations in 5s.
-            next_stage = min(STEP - (history.server_time - order.placed_at) % STEP for order in active)
+            next_stage = min(order.placed_at + offset - history.server_time
+                             for order in active for offset, _ in STAGES
+                             if order.placed_at + offset > history.server_time)
             await asyncio.sleep(max(0.1, min(5, next_stage.total_seconds())))
 
     return StreamingResponse(stream(), media_type="text/event-stream",
