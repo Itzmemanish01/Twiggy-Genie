@@ -23,12 +23,13 @@ const allergens = {
 };
 
 type Props = {
+  token?: string;
   initial: Preferences;
   onStart: (profile: Preferences, token: string, chatFirst: boolean) => void;
   onBack?: () => void;
 };
 
-export function PreferencesForm({ initial, onStart, onBack }: Props) {
+export function PreferencesForm({ initial, token, onStart, onBack }: Props) {
   const [city, setCity] = useState(initial.city);
   const [diet, setDiet] = useState(initial.diet);
   const [budget, setBudget] = useState(String(initial.budget));
@@ -44,7 +45,7 @@ export function PreferencesForm({ initial, onStart, onBack }: Props) {
     const profile = { city, budget: Number(budget), diet, allergens: excluded };
     try {
       const chatFirst = (event.nativeEvent as SubmitEvent).submitter?.id === "start-chat";
-      onStart(profile, await startSession(profile), chatFirst);
+      onStart(profile, await startSession(profile, token), chatFirst);
     } catch {
       setError("Couldn’t connect to Genie. Check your connection and try again.");
       setBusy(false);
@@ -59,7 +60,7 @@ export function PreferencesForm({ initial, onStart, onBack }: Props) {
     <img className="mascot" src="/genie.png" alt="" />
     <h1>{onBack ? <>Update your <em>preferences</em></> : <>Let’s set your <em>table</em></>}</h1>
     <p className="subtitle">{onBack
-      ? "Applying new preferences starts a fresh session and clears your cart."
+      ? "Saving clears your cart and chat. Your orders stay in My Orders."
       : "Find restaurants that match your taste and budget."}</p>
     <form className="panel preferences" onSubmit={submit}>
       <fieldset disabled={busy}>

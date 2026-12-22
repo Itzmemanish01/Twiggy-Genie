@@ -24,6 +24,15 @@ export type Dish = {
 };
 
 export type Cart = { items: Dish[]; total: number; address?: string };
+export type Order = {
+  order_id: string;
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  placed_at: string;
+  delivery_at: string;
+  can_cancel: boolean;
+  cart: Cart;
+};
+type History = { server_time: string; orders: Order[] };
 export type Update = {
   allergens?: string[];
   tool?: string;
@@ -33,6 +42,7 @@ export type Update = {
   preview?: string;
   extra?: boolean;
   order?: string;
+  order_status?: Order["status"];
 };
 
 export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
@@ -48,14 +58,31 @@ export async function browseDishes(token: string, signal: AbortSignal): Promise<
   return (await response.json()).dishes;
 }
 
-export async function startSession(profile: Preferences): Promise<string> {
-  const response = await fetch(api + "/api/eval/token", {
+export async function startSession(profile: Preferences, token?: string): Promise<string> {
+  const response = await fetch(api + (token ? "/api/profile" : "/api/eval/token"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
     body: JSON.stringify(profile),
   });
   if (!response.ok) throw Error("Could not start session");
-  return (await response.json()).token;
+  return token || (await response.json()).token;
+}
+
+export async function restoreSession(token: string, signal: AbortSignal) {
+  const options = { headers: { Authorization: "Bearer " + token }, signal };
+  const profile = await fetch(api + "/api/profile", options);
+  if (profile.status === 401) return null;
+  if (!profile.ok) throw Error("Profile unavailable");
+  const cart = await fetch(api + "/api/view_cart", { ...options, method: "POST" });
+  if (!cart.ok) throw Error("Cart unavailable");
+  return { profile: await profile.json() as Preferences, cart: await cart.json() as Cart };
+}
+
+export async function* orderEvents(token: string, signal: AbortSignal) {
+  const response = await fetch(api + "/api/orders/events", {
+    headers: { Authorization: "Bearer " + token }, signal,
+  });
+  yield* readEvents<History>(response);
 }
 
 export async function* chat(token: string, text: string, preview?: string, order?: string) {
@@ -64,7 +91,11 @@ export async function* chat(token: string, text: string, preview?: string, order
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ text, preview, order }),
   });
-  if (!response.ok || !response.body) throw Error("Chat unavailable");
+  yield* readEvents<Update>(response);
+}
+
+async function* readEvents<T>(response: Response) {
+  if (!response.ok || !response.body) throw Error("Stream unavailable");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
@@ -73,7 +104,7 @@ export async function* chat(token: string, text: string, preview?: string, order
     const frames = (buffer + value).split("\n\n");
     buffer = frames.pop() || "";
     for (const frame of frames) {
-      if (frame.startsWith("data: ")) yield JSON.parse(frame.slice(6)) as Update;
+      if (frame.startsWith("data: ")) yield JSON.parse(frame.slice(6)) as T;
     }
   }
 }

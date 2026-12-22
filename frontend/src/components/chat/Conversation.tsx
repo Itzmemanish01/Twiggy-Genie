@@ -1,33 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, Check, ChevronRight, LoaderCircle, MapPin, Minus,
-  Plus, ShoppingBag, SlidersHorizontal, Sparkles, Store, Trash2,
+  ArrowUp, ChevronRight, LoaderCircle, MapPin, Minus,
+  Plus, ReceiptText, ShoppingBag, SlidersHorizontal, Sparkles, Store, Trash2,
 } from "lucide-react";
 import { diets } from "../../features/profile/PreferencesForm";
 import { chat, money, type Cart, type Dish, type Preferences, type Update } from "../../lib/genie";
 import { Modal } from "../Modal";
 import { Restaurants } from "../Restaurants";
+import { ChatTracking, MyOrders } from "../MyOrders";
+import { activeOrder, useOrders } from "../../hooks/useOrders";
 import { DishOption } from "../DishOption";
 import "./chat.css";
 
 type Props = {
   profile: Preferences;
-  chatFirst: boolean;
+  initialCart: Cart;
   token: string;
   onEdit: () => void;
   onAllergens: (allergens: string[]) => void;
 };
 type Turn = { prompt: string; tools: string[]; reply?: string; dishes?: Dish[] };
 
-export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }: Props) {
-  const [inChat, setInChat] = useState(chatFirst);
-  const [browsed, setBrowsed] = useState(!chatFirst);
+type View = "chat" | "restaurants" | "orders";
+
+function currentView(): View {
+  return location.hash === "#orders" ? "orders" : location.hash === "#chat" ? "chat" : "restaurants";
+}
+
+export function Conversation({ profile, token, initialCart, onEdit, onAllergens }: Props) {
+  const [view, setView] = useState(currentView);
+  const inChat = view === "chat";
+  const [browsed, setBrowsed] = useState(view === "restaurants");
+  const tracking = useOrders(token);
+  const { orders, refresh } = tracking;
+  const active = orders?.filter(activeOrder) ?? [];
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [cart, setCart] = useState<Cart>({ items: [], total: 0 });
+  const [cart, setCart] = useState<Cart>(initialCart);
   const [preview, setPreview] = useState<string>();
   const [extra, setExtra] = useState(false);
-  const [order, setOrder] = useState<string>();
-  const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [reviewing, setReviewing] = useState(false);
@@ -43,11 +53,21 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
     });
   }, [turns, reviewing, busy, inChat]);
 
-  function switchView(chat: boolean) {
-    if (!chat) setBrowsed(true);
-    setInChat(chat);
-    setNotice("");
-    window.scrollTo(0, 0);
+  useEffect(() => {
+    function navigate() {
+      const next = currentView();
+      if (next === "restaurants") setBrowsed(true);
+      if (next === "orders") refresh();
+      setView(next);
+      setNotice("");
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, [refresh]);
+
+  function switchView(next: View) {
+    location.hash = next;
   }
 
   function addDish(dish: Dish) {
@@ -56,6 +76,14 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
 
   async function send(command: string, prompt = command) {
     if (busy || !command.trim()) return;
+    // Cancellation always goes through the selected receipt and its confirmation dialog.
+    // A generic request must never silently cancel the newest of several orders.
+    const request = command.trim().toLowerCase();
+    if (/^(?:show (?:me )?)?my orders$|^cancel(?: (?:my )?order)?$/.test(request)
+        || (/^track(?: (?:my )?order)?$/.test(request) && active.length > 1)) {
+      switchView("orders");
+      return;
+    }
     setBusy(true);
     setNotice("");
     setPreview(undefined);
@@ -75,7 +103,9 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
     }
 
     try {
-      for await (const update of chat(token, command.trim(), preview, order)) {
+      const latest = active[0] ?? orders?.[0];
+      const action = /^track (?:my )?order$/.test(request) ? "track" : command.trim();
+      for await (const update of chat(token, action, preview, latest?.order_id)) {
         if (update.allergens) onAllergens(update.allergens);
         if (update.tool || update.reply) updateTurn(update);
         if (update.cart) {
@@ -88,14 +118,10 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
           setReviewing(true);
         }
         if (update.order) {
-          setOrder(update.order);
-          setStatus("Placed");
-          setInChat(true);
+          if (inChat) refresh();
+          else switchView("orders");
         }
-        if (["track", "cancel"].includes(command.trim().toLowerCase()) && update.reply &&
-            ["Placed", "Accepted", "Preparing", "Out For Delivery", "Delivered", "Cancelled"].includes(update.reply)) {
-          setStatus(update.reply);
-        }
+        if (update.order_status) refresh();
         if ((!inChat || reviewing) && update.reply && !update.order && !update.preview && update.reply !== "Cart updated.") {
           setNotice(update.reply);
         }
@@ -111,17 +137,22 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
 
   return <section className="conversation enter">
     <nav className="mode-switch" aria-label="Ordering options">
-      <button aria-pressed={!inChat} onClick={() => switchView(false)}><Store size={17}/>Restaurants</button>
-      <button aria-pressed={inChat} onClick={() => switchView(true)}><Sparkles size={17}/>Chat with Genie</button>
+      <button aria-pressed={view === "restaurants"} onClick={() => switchView("restaurants")}><Store size={17}/>Restaurants</button>
+      <button aria-pressed={inChat} onClick={() => switchView("chat")}><Sparkles size={17}/>Chat with Genie</button>
+      <button aria-pressed={view === "orders"} onClick={() => switchView("orders")}>
+        <ReceiptText size={17}/>My Orders
+        {active.length > 0 && <span className="active-count" aria-hidden>{active.length}</span>}
+      </button>
     </nav>
-    <button className="preferences-link" disabled={busy} onClick={onEdit} aria-label="Edit preferences">
+    {view !== "orders" && <button className="preferences-link" disabled={busy} onClick={onEdit} aria-label="Edit preferences">
       <MapPin size={15}/>{profile.city} · {diets[profile.diet].label} · {money(profile.budget)}
       <SlidersHorizontal size={15}/>
-    </button>
-    {profile.allergens.length > 0 && <p className="exclusions" role="status">
+    </button>}
+    {view !== "orders" && profile.allergens.length > 0 && <p className="exclusions" role="status">
       Excluding {profile.allergens.join(", ").replaceAll("_", " ")}
     </p>}
-    {browsed && <div hidden={inChat}>
+    {view === "orders" && <MyOrders {...tracking} token={token} busy={busy} browse={() => switchView("restaurants")}/>}
+    {browsed && <div hidden={view !== "restaurants"}>
       <Restaurants token={token} profile={profile} cart={cart} busy={busy} add={addDish}/>
     </div>}
     {inChat && !turns.length && <div className="welcome">
@@ -148,16 +179,8 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
       </div>)}
       {busy && <LoaderCircle className="spin" size={20} aria-label="Waiting for Genie"/>}
     </div>
-    {order && <section className="order panel">
-      <strong><Check size={18}/>Order · {status}</strong>
-      <small>{order}</small>
-      {status !== "Cancelled" && status !== "Delivered" && <>
-        <button className="text-button" disabled={busy} onClick={() => send("track", "Track order")}>Track order</button>
-        {status !== "Out For Delivery" &&
-          <button className="text-button" disabled={busy} onClick={() => send("cancel", "Cancel order")}>Cancel order</button>}
-      </>}
-    </section>}
-    <div className="dock">
+    {inChat && !!orders?.length && <ChatTracking orders={orders} open={() => switchView("orders")}/>}
+    {view !== "orders" && <div className="dock">
       {!inChat && !reviewing && notice && <p className="cart-notice" role="status">{notice}</p>}
       {!inChat && busy && <LoaderCircle className="spin" size={20} aria-label="Updating cart"/>}
       {count > 0 && <button className="cart-bar" onClick={() => setReviewing(true)} disabled={busy}>
@@ -175,7 +198,7 @@ export function Conversation({ profile, token, chatFirst, onEdit, onAllergens }:
           placeholder="Ask Genie for a meal…" maxLength={500}/>
         <button aria-label="Send" disabled={busy || !draft.trim()}><ArrowUp size={22}/></button>
       </form>}
-    </div>
+    </div>}
     <div ref={end}/>
     {reviewing && <Modal title={preview ? "Review your order" : "Your cart"} close={() => setReviewing(false)}>
       <p className="destination"><MapPin size={16}/>{cart.address || profile.city}</p>

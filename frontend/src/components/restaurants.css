@@ -15,7 +15,19 @@ main:has(.conversation .discovery):not(:has(.setup, [hidden] .discovery)) {
   padding: 4px;
   box-shadow: 0 4px 14px #34130608;
 }
-.mode-switch button { padding: 11px 22px; font-size: 14px; border-radius: 30px; color: var(--muted); }
+.mode-switch button { position: relative; padding: 11px 22px; font-size: 14px; border-radius: 30px; color: var(--muted); }
+.active-count {
+  position: absolute;
+  right: -3px;
+  top: -5px;
+  min-width: 20px;
+  padding: 0 4px;
+  background: var(--dark);
+  color: white;
+  border: 2px solid white;
+  border-radius: 18px;
+  font-size: 11px;
+}
 .mode-switch button[aria-pressed=true] { background: var(--ink); color: white; }
 .mode-switch button[aria-pressed=true] svg { color: #ff9258; }
 .mode-switch + .preferences-link { background: transparent; border: 0; padding: 4px; color: #695849; }
@@ -103,7 +115,15 @@ main:has(.conversation .discovery):not(:has(.setup, [hidden] .discovery)) {
   .places { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 }
 @media (max-width: 580px) {
-  .mode-switch button { padding: 10px 12px; font-size: 13px; gap: 6px; }
+  .mode-switch { border-radius: 22px; }
+  .mode-switch button {
+    border-radius: 18px;
+    padding: 8px clamp(6px, 3vw, 18px);
+    font-size: clamp(11px, 3.1vw, 13px);
+    gap: 4px;
+    flex-direction: column;
+    white-space: nowrap;
+  }
   .start-actions { grid-template-columns: 1fr; gap: 10px; }
   #start-chat { font-size: 14px; }
   .places { grid-template-columns: minmax(0, 1fr); }

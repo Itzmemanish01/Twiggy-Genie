@@ -14,7 +14,7 @@ type Props = {
 
 const cuisines = ["South Indian", "North Indian", "Chinese", "Healthy", "Street Food", "Biryani", "Seafood", "Desserts"];
 
-function cuisinePhoto(dish: Dish, alternate: boolean) {
+export function cuisinePhoto(dish: Dish, alternate: boolean) {
   // The image sheet has two rows of vegetarian dishes and two of non-veg/egg.
   let index = cuisines.indexOf(dish.cuisine);
   if (dish.veg_type === "nonveg") index += 8;

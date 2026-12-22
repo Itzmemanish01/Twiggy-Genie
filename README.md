@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Folder scaffold for the AccioJob food-ordering assistant. The planned stack uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses and tool activity stream to the frontend over SSE.
+Twiggy Genie is a food-ordering assistant for the AccioJob hackathon. It uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses, tool activity and order status updates stream to the frontend over SSE.
 
 The local ordering demo uses an evaluation profile, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
@@ -33,6 +33,22 @@ Open http://localhost:5173. FastAPI serves http://127.0.0.1:8000/health and Stre
 Without GEMINI_API_KEY the demo uses simple keyword searches. With a key, Gemini uses the current request and previous search filters to call the search tool or ask a clarifying question. GEMINI_MODEL defaults to `gemini-3.5-flash-lite`. Restart the API after editing the environment. Allergy declarations, cart actions and approval use explicit rules. MCP_URL defaults to http://127.0.0.1:8000/mcp. The browser uses a temporary test account for each new demo. Sign-up and login are available through the API.
 
 Request a fresh token with `POST /api/eval/token` using `{"city":"Bengaluru","diet":"veg","budget":1000,"allergens":["peanut"]}`. Use the returned token as `Authorization: Bearer <token>`. With the API running, run `backend/.venv/Scripts/python.exe -m pytest backend/tests` against a local test database. Tests create users and simulated orders.
+
+## My Orders
+
+Choose a profile and place an order from Restaurants or Chat with Genie. Open **My Orders** to see active deliveries, itemised receipts and past orders. The demo saves its bearer token in the current tab's session storage. Reloading that tab restores your profile, cart and order history. Saving changes to preferences clears the cart, invalidates old previews and retains past orders. A fresh evaluation token always represents a separate user.
+
+The simulator advances one stage per minute. The countdown uses the server clock and the four-minute simulation. Menu estimates still use preparation time and distance.
+
+| Elapsed time | Status | Can cancel |
+| --- | --- | --- |
+| 0–59 seconds | PLACED | Yes |
+| 1 minute | ACCEPTED | Yes |
+| 2 minutes | PREPARING | Yes |
+| 3 minutes | OUT_FOR_DELIVERY | No |
+| 4 minutes onwards | DELIVERED | No |
+
+The `list_orders` MCP tool and `POST /api/list_orders` return only the authenticated user's orders, newest first. The browser uses `GET /api/orders/events` with a bearer header to receive an initial snapshot and subsequent status changes. One stream feeds both My Orders and the chat. It closes when no active deliveries remain. The app reconnects after checkout and when you reopen My Orders. Cancellation uses the `cancel_order` MCP tool. The server checks ownership and dispatch time under a database row lock.
 
 ## Catalogue observations and baseline assumptions
 

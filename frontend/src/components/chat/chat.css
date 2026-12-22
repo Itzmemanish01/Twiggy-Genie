@@ -22,7 +22,7 @@
   white-space: pre-wrap;
   max-width: 100%;
 }
-.trace, .dish small, .quantity, .destination, .order strong {
+.trace, .dish small, .quantity, .destination {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -42,7 +42,7 @@
 }
 .dish:only-child { grid-column: 1 / -1; }
 .dish small { color: var(--dark); font-size: 12px; }
-.dish p, .line-item p, .destination, .order small { font-size: 13px; color: var(--muted); }
+.dish p, .line-item p, .destination { font-size: 13px; color: var(--muted); }
 .dish-action { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: auto; padding-top: 5px; }
 .dish-action button { border-color: #f4c7ab; color: var(--dark); background: var(--peach); }
 .dish-action button:hover:enabled { background: #ffe6d6; }
@@ -65,8 +65,6 @@
 .line-item p { margin: 4px 0 12px; }
 .quantity { gap: 12px; }
 .modal-body h3 { margin: 18px 0 10px; }
-.order { margin: 16px auto 0; padding: 18px 8px 10px; max-width: 440px; }
-.order small { display: block; margin: 8px auto; }
 @media (max-width: 580px) {
   .conversation { padding-top: 12px; }
   .welcome { padding: 7vh 0 22px; }
