@@ -33,6 +33,12 @@ For subsequent releases from the linked project root, use `railway up --service 
 
 The local ordering demo supports registered accounts and guest profiles, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
+## Official agent evaluations
+
+The real 40-intent runner, methodology and commands are documented in [evals/README.md](evals/README.md). See the [baseline report](evals/results/baseline.md), [latest report](evals/results/latest.md) and [M1–M6 audit](docs/MILESTONE_AUDIT.md). These agent evaluations are separate from Pytest software tests. Reports preserve failed and inconclusive cases and distinguish estimated model cost from unknown actual billing.
+
+Local runs on 22 December 2026 improved from **31/40 to 37/40 passed** after fixing clarification and serving-count retention. The revised run had one safe no-match failure, two inconclusive expectations and zero observed constraint violations. It averaged 3.7 MCP calls and 4.28 seconds per case. These are results under the documented follow-up policy, not an official hackathon score or a guarantee of arbitrary request handling.
+
 ## Local setup on Windows
 
 From the project root, use Python 3.12 and Node.js with npm. In the first PowerShell terminal run
