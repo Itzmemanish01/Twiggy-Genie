@@ -319,18 +319,31 @@ def preview_order() -> Basket:
 
 
 def place_order(confirmation_id: UUID, confirm_high_value: bool = False) -> Order:
-    """Place an approved preview. For totals over Rs 2000 ask again before setting confirm_high_value."""
+    """Submit an approved preview. Over Rs 2000, first submit with the flag false.
+    After the additional confirmation prompt, ask the user again and submit true.
+    """
     uid = current_user.get()["id"]
     with database() as db:
         version = lock_cart(db)
         cart = basket(db)
-        if cart.extra_confirmation_required and not confirm_high_value:
-            raise ValueError("Ask for additional confirmation above Rs 2000")
         snapshot = Jsonb(cart.model_dump())
+        preview = (confirmation_id, uid, version, snapshot)
+        if cart.extra_confirmation_required and not confirm_high_value:
+            recorded = db.execute("""
+                UPDATE order_confirmations SET first_approval_received=true
+                WHERE id=%s AND user_id=%s AND version=%s AND snapshot=%s
+                AND NOT used AND expires_at>clock_timestamp()
+            """, preview)
+            if not recorded.rowcount:
+                raise ValueError("Preview missing, changed, used or expired")
+            # Persist this stage before returning the existing MCP/HTTP prompt.
+            db.commit()
+            raise ValueError("Ask for additional confirmation above Rs 2000")
         used = db.execute("""
             UPDATE order_confirmations SET used=true WHERE id=%s AND user_id=%s
             AND version=%s AND snapshot=%s AND NOT used AND expires_at>clock_timestamp()
-        """, (confirmation_id, uid, version, snapshot))
+            AND (NOT %s OR first_approval_received)
+        """, (*preview, cart.extra_confirmation_required))
         if not used.rowcount or not cart.items:
             raise ValueError("Preview missing, changed, used or expired")
         order = db.execute("""

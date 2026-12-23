@@ -40,6 +40,22 @@ def event(**payload):
     return "data: " + json.dumps(payload) + "\n\n"
 
 
+def model_search_input(text, previous, pending, names, shown, items):
+    """Allowlist the catalogue and session fields sent to the search model."""
+    def describe(rows):
+        return [{key: row[key] for key in ("name", "price", "quantity", "spice_level")} for row in rows]
+
+    filters = ("query", "cuisine", "veg", "max_price", "max_eta", "min_rating",
+               "min_spice", "max_spice", "preferred_names")
+    return {
+        "profile": {key: current_user.get()[key] for key in ("diet", "budget", "city")},
+        "previous_search": {key: previous[key] for key in filters if key in previous},
+        "clarification": {k: pending[k] for k in ("request", "question") if k in pending} if pending else None,
+        "available_dish_names": names, "displayed_options": describe(shown),
+        "cart": describe(items), "request": text,
+    }
+
+
 async def gemini_search(text, session, previous, pending, names, shown, items):
     from google import genai
     from google.genai import types
@@ -54,16 +70,10 @@ async def gemini_search(text, session, previous, pending, names, shown, items):
         description="Propose a single cart operation for user review. Never purchases anything.",
         parameters_json_schema=actions.Action.model_json_schema(),
     )
-    def describe(rows):
-        return [{key: row[key] for key in ("name", "price", "quantity", "spice_level")} for row in rows]
-    # The catalogue enforces exclusions locally. The model only needs meal defaults.
-    profile = {key: current_user.get()[key] for key in ("diet", "budget", "city")}
     async with genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": 15000}).aio as client:
         response = await client.models.generate_content(
             model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-            contents=json.dumps({"profile": profile, "previous_search": previous, "clarification": pending,
-                                 "available_dish_names": names, "displayed_options": describe(shown),
-                                 "cart": describe(items), "request": text}),
+            contents=json.dumps(model_search_input(text, previous, pending, names, shown, items)),
             config=types.GenerateContentConfig(
                 system_instruction=(
                     "You are Twiggy Genie. For a clear request to edit the cart or select a specific dish, "

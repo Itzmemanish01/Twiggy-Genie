@@ -33,9 +33,15 @@ For subsequent releases from the linked project root, use `railway up --service 
 
 The local ordering demo supports registered accounts and guest profiles, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
+## High-value checkout
+
+For orders above ₹2,000, call `place_order` with the preview ID after the user approves the cart. The server records that first approval and returns an additional-confirmation prompt. Show the user the total again. After their second approval, call `place_order` with the same ID and `confirm_high_value=true`. Both steps require a current preview for the same user and cart. A cart edit or expiration requires a fresh preview. MCP clients are responsible for collecting each human response. The web app handles both prompts.
+
+Apply `006_high_value_approval.sql` before starting the updated API against an existing database. Existing previews start with the first approval pending. To run the database-clock expiration test, set `LOCAL_EXPIRY_TEST=1` while testing an API backed by the same local PostgreSQL instance configured in `backend/.env`. The test expires only its own preview.
+
 ## Official agent evaluations
 
-The real 40-intent runner, methodology and commands are documented in [evals/README.md](evals/README.md). See the [baseline report](evals/results/baseline.md), [latest report](evals/results/latest.md) and [M1–M6 audit](docs/MILESTONE_AUDIT.md). These agent evaluations are separate from Pytest software tests. Reports preserve failed and inconclusive cases and distinguish estimated model cost from unknown actual billing.
+The real 40-intent runner, methodology and commands are documented in [evals/README.md](evals/README.md). See the [baseline report](evals/results/baseline.md), [Phase 2 report](evals/results/latest.md), [Phase 3 report](evals/results/phase3.md) and [M1–M6 audit](docs/MILESTONE_AUDIT.md).
 
 Local runs on 22 December 2026 improved from **31/40 to 37/40 passed** after fixing clarification and serving-count retention. The revised run had one safe no-match failure, two inconclusive expectations and zero observed constraint violations. It averaged 3.7 MCP calls and 4.28 seconds per case. These are results under the documented follow-up policy, not an official hackathon score or a guarantee of arbitrary request handling.
 

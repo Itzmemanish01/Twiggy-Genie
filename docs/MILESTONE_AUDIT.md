@@ -1,5 +1,7 @@
 # M1–M6 review — 22 December 2026
 
+**23 December update.** Phase 3 adds a database-backed first approval for high-value checkout, an allowlist for catalogue and session fields sent to Gemini, and regression coverage for concurrent approvals, expiry, isolation, cart revisions, diet, allergens and budget. The M5 gap described in the December 22 baseline below has been addressed. See the [Phase 3 regression report](../evals/results/phase3.md).
+
 Source baseline: `955eda6`. Existing `.vscode/` files are unrelated and preserved. The application is the existing FastAPI + PostgreSQL + FastMCP service and React/Vite frontend. No stack replacement, database reset, commit, push or production deployment was performed.
 
 ## Findings
