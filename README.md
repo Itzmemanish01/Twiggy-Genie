@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a food-ordering assistant for the AccioJob hackathon. It uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses, tool activity and order status updates stream to the frontend over SSE.
+Twiggy Genie is a food-ordering assistant. It uses FastAPI, the official Python MCP SDK with Streamable HTTP at `/mcp`, PostgreSQL, and a React/Vite frontend. Genie runs inside the backend and connects to `/mcp` as an authenticated MCP client. Chat responses, tool activity and order status updates stream to the frontend over SSE.
 
 ## Live demo
 
