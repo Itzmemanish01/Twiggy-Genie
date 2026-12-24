@@ -8,7 +8,7 @@ Twiggy Genie is a food-ordering assistant for the AccioJob hackathon. It uses Fa
 
 Orders and deliveries are simulated. Use demo details. **Sign up** with a name, email and password, then choose a delivery address and food preferences. **Sign in** to return to your cart and orders, or **Continue as guest** to try the app without registering. Browse restaurants or chat with Genie, add a dish, review the cart, then explicitly confirm the order. Check **My Orders** for updates.
 
-Open **Profile** to edit your name, address, budget, diet and excluded allergens. Saving preferences clears the current cart and chat. Signing out revokes the current session. Registered accounts keep their preferences, cart and order history between sign-ins. Guest access ends on sign-out or when the tab closes.
+Open **Profile** to edit your name, address, budget, diet and excluded allergens. Saving preferences clears the current cart and chat. Signing out revokes the current session. Registered accounts keep their preferences, cart and order history between sign-ins. Signing out revokes the session. Closing the tab removes its locally stored guest token; the database session otherwise expires after seven days.
 
 ### Connect an MCP client
 
@@ -19,7 +19,7 @@ $base = "https://twiggy-api-production.up.railway.app"
 $session = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body '{"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":500}'
 ```
 
-Use the value of `$session.token` as the client's bearer token. The HTTP header is `Authorization: Bearer <token>`. Each call to the test endpoint creates a separate user. Keep the token private and reuse it throughout an ordering task.
+Use the value of `$session.token` as the client's bearer token. The HTTP header is `Authorization: Bearer <token>`. Each call to the test endpoint creates a separate user. Keep the token private and reuse it throughout an ordering task. See [external MCP setup](docs/MCP_CLIENTS.md) for Inspector, VS Code configuration, logout and reproducible SDK checks. The service uses custom bearer authentication, not OAuth discovery.
 
 ### Deployment
 
@@ -29,7 +29,7 @@ The FastAPI service runs from the root Dockerfile on Railway. It listens on the 
 
 Before the first deploy to a new database, run the migration and catalogue scripts below with the target database URL set in the shell. Run migrations again for schema changes. The raw dataset, evaluation cases and local environment files stay outside the deployment image. The current deployment uses the providers' CLIs. A GitHub push alone does not publish a new version.
 
-For subsequent releases from the linked project root, use `railway up --service twiggy-api --environment production` and `vercel deploy --cwd frontend --prod`. Verify the public links and the authenticated MCP flow after each rollout.
+See the [deployment runbook](docs/DEPLOYMENT.md) for migration order, release commands, rollback, verification and hosting continuity. Railway billing through 31 January 2027 is owner-managed; the current trial does not cover that full period.
 
 The local ordering demo supports registered accounts and guest profiles, streamed chat events and an authenticated MCP client. Search for “dosa under 400”, select a dish, type “make it two”, then preview and approve. Set a budget of ₹1,000 for that example.
 
@@ -139,81 +139,63 @@ The import converts whole rupees to integer paise, preserves spice level zero fo
 ## Project structure
 
 ```text
-Twiggy/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   └── routes/          # Auth, profiles, eval token, commerce, chat and SSE routes
-│   │   ├── core/               # Settings, authentication and shared error handling
-│   │   ├── db/
-│   │   │   └── migrations/     # Database session setup and schema migrations
-│   │   ├── models/             # Persistent database models
-│   │   ├── schemas/            # Typed request, response and shared domain schemas
-│   │   ├── services/           # Commerce logic, guardrails, ETA and checkout transactions
-│   │   ├── mcp/
-│   │   │   └── tools/          # MCP server setup and typed tool handlers
-│   │   ├── agent/
-│   │   │   └── providers/      # Genie loop, MCP client, conversation state and model adapters
-│   │   └── simulator/          # Order-status progression
-│   ├── scripts/               # JSON import and database seed commands
-│   └── tests/
-│       ├── unit/              # Diet, allergens, budget, pricing and ETA checks
-│       ├── integration/       # Auth, isolation, checkout transactions and lifecycle
-│       └── mcp/               # Real MCP client, schemas and confirmation contract checks
-├── frontend/
-│   ├── public/                # Static assets
-│   └── src/
-│       ├── components/
-│       │   ├── chat/          # Conversation, composer and streamed replies
-│       │   ├── cart/          # Live cart and order preview
-│       │   └── tool-trace/    # Visible tool calls and results
-│       ├── features/
-│       │   ├── auth/          # Sign-up and login
-│       │   └── profile/       # Address, location, diet, allergens and budget
-│       ├── hooks/             # Chat streaming, cart refresh and tracking hooks
-│       ├── lib/               # API client and SSE handling
-│       └── types/             # Frontend data contracts
-├── data/
-│   └── raw/                   # Organizer-supplied restaurant and dish JSON files
-├── evals/
-│   ├── cases/                 # Supplied intents and expected outcomes
-│   └── results/               # Generated evaluation reports
-└── README.md
+backend/
+  app/
+    main.py                   # FastAPI, auth middleware and FastMCP registration
+    core/accounts.py          # Accounts, sessions and profiles
+    services/commerce.py      # Search, carts, confirmations and order simulation
+    agent/                    # Chat orchestration, action parsing and telemetry
+    api/routes/orders.py      # Order status SSE
+    db/migrations/            # Six idempotent SQL migrations
+  scripts/                    # Migrate, seed and external MCP verification
+  tests/                      # Unit, integration and real MCP tests
+frontend/src/
+  main.tsx                    # App shell and session restoration
+  components/                 # Restaurants, chat, dishes, orders and modals
+  features/                   # Authentication and profile forms
+  hooks/useOrders.ts          # Order stream lifecycle
+  lib/genie.ts                # API client, SSE parsing and frontend contracts
+data/raw/                     # Organizer dataset; not committed
+evals/                        # Runner, methodology and measured reports
+docs/                         # Audits, MCP clients, deployment and submission
+ARCHITECTURE.md                # System, data and checkout Mermaid diagrams
 ```
 
-`backend/app/main.py` composes the FastAPI service and MCP mount. `frontend/src/main.tsx` starts React. The `.gitkeep` files retain empty directories in Git.
+Some empty scaffold directories remain in Git; they are not implemented subsystems. Genie calls shared commerce functions through authenticated MCP. Browser browsing and explicit commerce routes use the same validation. There are 13 tools, including quantity changes, removal/replacement, preferences and order history; see [client documentation](docs/MCP_CLIENTS.md).
 
-## Backend responsibilities
-
-The API routes and MCP handlers call shared commerce services. These services enforce user ownership, diet and allergen restrictions, spending rules, restaurant availability, cart updates and order confirmations.
-
-Genie uses its MCP client to discover and invoke the same tools available to external assistants. It forwards the authenticated user's identity and streams replies and tool events to the browser. Model provider adapters live in `backend/app/agent/providers/`.
-
-The required tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Cart editing support will cover quantity changes, removals and replacements.
-
-The evaluation-token route is `POST /api/eval/token`. Each request creates a fresh user with the supplied profile and returns a bearer token usable at `/mcp`.
-
-## Planned data model
+## Implemented data model
 
 | Table | Main contents |
 | --- | --- |
-| `users` | Authentication identity, address, latitude, longitude, city, diet, allergens and budget |
-| `restaurants` | Restaurant details, opening hours, latitude, longitude and city |
-| `dishes` | Restaurant reference, vegetarian/Jain/egg flags, allergens, spice, price and preparation time |
-| `carts` | User ownership and cart version |
-| `cart_items` | Cart reference, dish reference and quantity |
-| `orders` | User ownership, total, status, delivery details and timestamps |
-| `order_items` | Purchased item and price snapshots |
-| `order_confirmations` | Confirmation ID, user ID, cart hash, total, expiry and used state |
+| `users` | Identity, password hash, name, delivery location, diet, allergens and budget |
+| `sessions` | Token digest, user, expiry and recent search/clarification context |
+| `restaurants` | City, coordinates, availability, opening-hours text and catalogue details |
+| `dishes` | Restaurant reference, compatibility flags, allergens, spice, integer-paise price and preparation time |
+| `carts` | User primary key and version |
+| `cart_items` | User/cart reference, dish and quantity |
+| `order_confirmations` | User, version, JSON snapshot, expiry, used state and first high-value approval |
+| `orders` | User, unique confirmation reference, purchased JSON snapshot, placement time and cancellation flag |
 
-Money will be stored as integer paise. A changed cart needs a new preview. Confirmation consumption and order creation belong in one database transaction.
+There is no separate `order_items` table. Progressive order status is derived from placement time. Preview consumption, order creation and clearing the cart are atomic. Read the [architecture](ARCHITECTURE.md) for authentication, search logic, constraints, concurrency, streaming and known limitations.
 
-## Implementation sequence
+## Verification and Phase 4
 
-1. Deploy a minimal backend and frontend on day 1.
-2. Add database migrations, JSON seeding, authentication, profiles and the evaluation-token route.
-3. Implement commerce services and MCP tools, then verify them through a real MCP client.
-4. Connect Genie through MCP and build chat, tool traces and the live cart panel.
-5. Run at least 25 supplied intents, record the required metrics, and complete deployment checks and submission documentation.
+Use a local test database and a running local API for the full suite. From another PowerShell terminal:
 
-The live demo uses Railway, Neon, Vercel and Gemini. The project still needs its evaluation report and `ARCHITECTURE.md`.
+```powershell
+$env:TEST_API_URL = "http://127.0.0.1:8000"
+$env:LOCAL_EXPIRY_TEST = "1" # Only when the API uses the same local DATABASE_URL
+try {
+    backend/.venv/Scripts/python.exe -m pytest backend/tests -q --tb=short
+    if ($LASTEXITCODE -ne 0) { throw "Backend tests failed" }
+    npm.cmd --prefix frontend run build
+    if ($LASTEXITCODE -ne 0) { throw "Frontend build failed" }
+} finally {
+    Remove-Item Env:TEST_API_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:LOCAL_EXPIRY_TEST -ErrorAction SilentlyContinue
+}
+```
+
+Tests create isolated users and simulated orders. Do not point the whole suite at a production database. The narrowly scoped deployed checks are documented in [MCP_CLIENTS.md](docs/MCP_CLIENTS.md).
+
+Phase 4 adds verified external MCP access, corrected source documentation, Mermaid architecture diagrams, a release runbook and a three-line submission description. See [Phase 4 evidence and scope](docs/PHASE4_VERIFICATION.md) and [submission material](docs/SUBMISSION.md). The owner handles Railway hosting continuity and the final commit/push. Future optional features and final organizer submission remain separate work.

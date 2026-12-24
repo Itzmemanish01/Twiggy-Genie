@@ -1,5 +1,7 @@
 # M1–M6 review — 22 December 2026
 
+**24 December update.** Phase 4 verified the deployed service using MCP Inspector 2.20.0 and the official Python MCP SDK, including tool discovery, authentication rejection/revocation and the ordering/cancellation flow. The full local suite now passes **76 tests**, including the database-clock preview-expiration boundary. Architecture, external-client setup, deployment and submission documentation are complete. Railway hosting continuity is owner-managed at the user's request. See [Phase 4 evidence](PHASE4_VERIFICATION.md). The table below is the historical December 22 baseline, not the current status of the resolved M3/M5 gaps.
+
 **23 December update.** Phase 3 adds a database-backed first approval for high-value checkout, an allowlist for catalogue and session fields sent to Gemini, and regression coverage for concurrent approvals, expiry, isolation, cart revisions, diet, allergens and budget. The M5 gap described in the December 22 baseline below has been addressed. See the [Phase 3 regression report](../evals/results/phase3.md).
 
 Source baseline: `955eda6`. Existing `.vscode/` files are unrelated and preserved. The application is the existing FastAPI + PostgreSQL + FastMCP service and React/Vite frontend. No stack replacement, database reset, commit, push or production deployment was performed.
