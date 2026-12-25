@@ -1,0 +1,27 @@
+{
+  "checked_at_utc": "2026-12-25T09:23:31.687Z",
+  "url": "http://localhost:5176",
+  "mode": "full",
+  "browser": "headless Edge",
+  "checks": [
+    "account layouts 1280/390/360",
+    "preferences layouts 1280/390/360",
+    "registered signup and browsing",
+    "restaurants layouts 1280/390/360",
+    "cart restoration after reload",
+    "cart layouts 1280/390/360",
+    "ordinary checkout layouts 1280/390/360",
+    "ordinary explicit checkout",
+    "order history and confirmed cancellation",
+    "high-value second approval layouts 1280/390/360",
+    "high-value two-stage checkout",
+    "order history layouts 1280/390/360",
+    "registered logout",
+    "registered login restores cart",
+    "registered login restores order history",
+    "profile update clears cart",
+    "final logout"
+  ],
+  "browser_exceptions": 0,
+  "result": "pass"
+}

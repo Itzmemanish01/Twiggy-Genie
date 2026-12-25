@@ -1,0 +1,16 @@
+{
+  "checked_at_utc": "2026-12-25T09:24:01.557Z",
+  "url": "https://twiggy-genie-khaki.vercel.app",
+  "mode": "smoke",
+  "browser": "headless Edge",
+  "checks": [
+    "account layouts 1280/390/360",
+    "preferences layouts 1280/390/360",
+    "guest onboarding and browsing",
+    "restaurants layouts 1280/390/360",
+    "guest session restoration",
+    "final logout"
+  ],
+  "browser_exceptions": 0,
+  "result": "pass"
+}

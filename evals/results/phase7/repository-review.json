@@ -1,0 +1,10 @@
+{
+  "checked_at_utc": "2026-12-25T09:24:35.845928+00:00",
+  "evaluation_source_hashes_checked": 14,
+  "evaluation_source_differences": [],
+  "current_files_checked": 131,
+  "reachable_history_blobs_checked": 186,
+  "current_credential_candidates": [],
+  "history_credential_candidate_blob_ids": [],
+  "scope": "Common credential patterns and exact configured database/model secrets; not an exhaustive security audit."
+}

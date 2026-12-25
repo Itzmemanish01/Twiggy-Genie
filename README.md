@@ -180,6 +180,8 @@ There is no separate `order_items` table. Progressive order status is derived fr
 
 ## Verification and Phase 4
 
+Final acceptance is recorded in the [Phase 7 technical sign-off](docs/PHASE7_VERIFICATION.md): 76 backend tests passed, desktop/mobile browser acceptance passed, and the final 40-case evaluation retained 37 passes, one safe no-match failure and two inconclusive cases with zero observed constraint violations. Phases 5 and 6 are intentionally skipped. Hosting continuity and organizer submission remain owner actions.
+
 Use a local test database and a running local API for the full suite. From another PowerShell terminal:
 
 ```powershell
