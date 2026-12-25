@@ -1,0 +1,34 @@
+{
+  "checked_at_utc": "2026-12-25T09:09:48.332515+00:00",
+  "api": "https://twiggy-api-production.up.railway.app",
+  "sdk": {
+    "server": "Twiggy",
+    "protocol": "2025-11-25",
+    "tools": [
+      "add_allergens",
+      "add_to_cart",
+      "cancel_order",
+      "edit_cart",
+      "get_menu",
+      "list_dish_names",
+      "list_orders",
+      "place_order",
+      "preview_order",
+      "search_restaurants",
+      "track_order",
+      "update_preferences",
+      "view_cart"
+    ],
+    "empty_cart": "pass"
+  },
+  "inspector": {
+    "tools/list": "pass",
+    "tools/call": "pass"
+  },
+  "authentication": {
+    "missing": "rejected",
+    "invalid": "rejected",
+    "revoked": "rejected"
+  },
+  "result": "pass"
+}

@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="10.315" timestamp="2026-12-25T14:40:52.962921+05:30" hostname="Mayankd"><testcase classname="tests.mcp.test_connection" name="test_public_routes" time="9.651" /></testsuite></testsuites>
